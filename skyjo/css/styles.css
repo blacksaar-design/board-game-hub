@@ -19,20 +19,42 @@
   --radius: 14px;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
 
-  /* Skyjo-Kartenfarben */
-  --card-neg-bg: linear-gradient(155deg, #2563eb, #1e3a8a);
-  --card-zero-bg: linear-gradient(155deg, #0ea5e9, #0369a1);
-  --card-low-bg: linear-gradient(155deg, #22c55e, #15803d);
-  --card-mid-bg: linear-gradient(155deg, #f59e0b, #b45309);
-  --card-high-bg: linear-gradient(155deg, #ef4444, #991b1b);
-  --card-back-bg: repeating-linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.04) 0px,
-      rgba(255, 255, 255, 0.04) 6px,
-      transparent 6px,
-      transparent 12px
+  /* Originalgetreue Skyjo-Kartenfarben */
+  --card-frame: #fbfaf5;
+  --card-ink: #111318;
+  --card-neg-bg: #2f3db8;
+  --card-neg-light: #6a7cff;
+  --card-neg-deep: #1b237a;
+  --card-zero-bg: #1fa8e8;
+  --card-zero-light: #89e5ff;
+  --card-zero-deep: #0b6fa6;
+  --card-low-bg: #36b532;
+  --card-low-light: #9ef05d;
+  --card-low-deep: #177a1c;
+  --card-mid-bg: #f5c714;
+  --card-mid-light: #fff38a;
+  --card-mid-deep: #c99100;
+  --card-high-bg: #e22929;
+  --card-high-light: #ff796b;
+  --card-high-deep: #991313;
+  --card-back-bg:
+    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.22) 0%, transparent 55%),
+    repeating-conic-gradient(
+      from 15deg at 50% 50%,
+      rgba(255, 255, 255, 0.14) 0deg 12deg,
+      transparent 12deg 24deg
     ),
-    linear-gradient(155deg, #243b4a, #0f1d27);
+    conic-gradient(
+      from 210deg at 50% 50%,
+      #2a3eb8,
+      #19a5e8,
+      #34b83a,
+      #f6c915,
+      #ef6c1d,
+      #df2828,
+      #6a32b8,
+      #2a3eb8
+    );
 }
 
 *,
@@ -236,22 +258,53 @@ body {
 .hero-cards {
   display: flex;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
 .mini-card {
-  width: 38px;
-  height: 52px;
-  border-radius: 8px;
+  width: 44px;
+  height: 64px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--card-frame);
+  display: inline-flex;
+  align-items: stretch;
+  justify-content: stretch;
+  box-shadow: 0 7px 16px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  transition: transform 0.18s ease;
+}
+
+.mini-card:nth-child(1) { transform: rotate(-8deg) translateY(3px); }
+.mini-card:nth-child(2) { transform: rotate(-4deg); }
+.mini-card:nth-child(3) { transform: translateY(-2px); }
+.mini-card:nth-child(4) { transform: rotate(4deg); }
+.mini-card:nth-child(5) { transform: rotate(8deg) translateY(3px); }
+
+.mini-card-inner {
+  flex: 1;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--face-grad);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+.mini-card-val {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 800;
-  font-size: 1rem;
-  color: #fff;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  width: 78%;
+  height: 58%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--card-ink);
+  font-weight: 900;
+  font-size: 1.05rem;
+  letter-spacing: -0.04em;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
 }
 
 .setup-hero h2 {
@@ -460,41 +513,61 @@ body {
   flex: 1;
   width: min(1240px, 100%);
   margin: 0 auto;
-  padding: 14px 16px 26px;
+  padding: 12px 16px 22px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
-/* Opponents */
+/* Opponents — kompakt & zentriert (niemals auf volle Breite gestreckt) */
 .opponents-area {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
   gap: 10px;
 }
 
 .opponent-card {
-  background: rgba(12, 24, 20, 0.72);
+  width: 172px;
+  flex: 0 0 auto;
+  background: rgba(11, 24, 20, 0.78);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px;
+  border-radius: 13px;
+  padding: 8px 9px 9px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  gap: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.26);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.opponents-area.is-many .opponent-card {
+  width: 150px;
+  padding: 7px 8px 8px;
+}
+
+.opponents-area.is-many .board-mini .card {
+  font-size: 0.68rem;
 }
 
 .opponent-card.is-active {
   border-color: var(--accent-strong);
-  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.28), var(--shadow);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 8px 22px rgba(0, 0, 0, 0.38);
+  transform: translateY(-2px);
 }
 
 .opponent-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  font-size: 0.84rem;
+  gap: 5px;
+  font-size: 0.78rem;
+}
+
+.opponent-head .badge {
+  font-size: 0.65rem;
+  padding: 2px 6px;
 }
 
 .opponent-name {
@@ -507,27 +580,34 @@ body {
 .opponent-stats {
   display: flex;
   justify-content: space-between;
-  font-size: 0.76rem;
+  gap: 4px;
+  font-size: 0.69rem;
   color: var(--text-muted);
+}
+
+.opponent-stats strong {
+  color: var(--text);
 }
 
 /* Center Table */
 .table-center {
-  background: rgba(8, 17, 14, 0.44);
-  border: 1px solid var(--border);
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(44, 102, 82, 0.32), rgba(8, 17, 14, 0.56) 72%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 18px;
-  padding: 16px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  box-shadow: inset 0 2px 24px rgba(0, 0, 0, 0.32);
 }
 
 .piles-row {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: clamp(16px, 4vw, 42px);
+  gap: clamp(20px, 4vw, 48px);
   flex-wrap: wrap;
 }
 
@@ -535,7 +615,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   background: none;
   border: none;
   padding: 0;
@@ -552,24 +632,33 @@ button.pile:disabled {
 }
 
 .pile-label {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
   font-weight: 600;
 }
 
 .pile-card {
-  width: 78px;
-  height: 110px;
-  font-size: 1.75rem;
+  width: 88px;
+  height: 128px;
+  font-size: 2.05rem;
+}
+
+/* Stapel-Tiefeneffekt beim Nachziehstapel */
+.pile-draw .pile-card {
+  box-shadow:
+    3px 3px 0 -1px #e9e7dc,
+    4px 4px 0 -1px rgba(0, 0, 0, 0.25),
+    6px 6px 0 -1px #dfddd2,
+    0 12px 24px rgba(0, 0, 0, 0.48);
 }
 
 .pile-drawn .pile-card {
-  box-shadow: 0 0 0 3px var(--accent-strong), 0 12px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 3px var(--accent-strong), 0 14px 30px rgba(0, 0, 0, 0.55);
   transform: translateY(-4px);
 }
 
 button.pile.is-selectable .pile-card {
-  box-shadow: 0 0 0 3px var(--accent-strong), 0 10px 24px rgba(234, 179, 8, 0.25);
+  box-shadow: 0 0 0 3px var(--accent-strong), 0 10px 24px rgba(234, 179, 8, 0.3);
   animation: pulse-ring 1.6s ease-in-out infinite;
 }
 
@@ -661,7 +750,7 @@ button.pile.is-selectable:hover .pile-card {
   color: var(--text);
 }
 
-/* Boards & Cards */
+/* Boards & Cards — Original-Skyjo-Kartenlook */
 .board {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -669,99 +758,258 @@ button.pile.is-selectable:hover .pile-card {
 }
 
 .board-mini {
-  gap: 5px;
+  gap: 3px;
 }
 
 .board-self {
   gap: 10px;
-  width: min(440px, 100%);
+  width: min(412px, 100%);
 }
 
 .card {
   position: relative;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
-  font-weight: 800;
-  color: #ffffff;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 5px;
+  border-radius: 11px;
+  background: var(--card-frame);
+  border: 1px solid rgba(0, 0, 0, 0.16);
   user-select: none;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.36), 0 1px 0 rgba(255, 255, 255, 0.95) inset;
   transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
 }
 
 .board-self .card {
-  aspect-ratio: 0.72;
+  aspect-ratio: 0.69;
   width: 100%;
-  font-size: clamp(1.4rem, 3.2vw, 2.1rem);
-  padding: 0;
-  background-clip: padding-box;
+  font-size: clamp(1.45rem, 3.1vw, 2.05rem);
+  padding: 5px;
 }
 
 .board-mini .card {
-  aspect-ratio: 0.72;
+  aspect-ratio: 0.69;
   width: 100%;
-  border-radius: 6px;
-  font-size: 0.86rem;
+  padding: 2px;
+  border-radius: 5px;
+  font-size: 0.78rem;
   border-width: 1px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+}
+
+/* Innere bedruckte Kartenfläche mit Strahlenmuster */
+.card-inner {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--face-grad);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.1);
+}
+
+.board-mini .card-inner {
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+
+.pile-card .card-inner {
+  border-radius: 7px;
+}
+
+/* Zentrales helles Oval wie auf den echten Skyjo-Karten */
+.card-center-oval {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 76%;
+  height: 58%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 42%,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.86) 62%,
+    rgba(255, 255, 255, 0.52) 100%
+  );
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.board-mini .card-center-oval {
+  width: 82%;
+  height: 68%;
+}
+
+.card-value {
+  color: var(--card-ink);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.card-value.is-two-char {
+  font-size: 0.82em;
+  letter-spacing: -0.06em;
+}
+
+.card-value.is-six-nine,
+.card-corner.is-six-nine {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
 }
 
 .card-corner {
   position: absolute;
-  top: 6px;
-  left: 8px;
-  font-size: 0.72rem;
-  opacity: 0.85;
-  font-weight: 700;
+  z-index: 2;
+  font-size: 0.68rem;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: var(--card-ink);
+  text-shadow:
+    -1px -1px 0 rgba(255, 255, 255, 0.88),
+     1px -1px 0 rgba(255, 255, 255, 0.88),
+    -1px  1px 0 rgba(255, 255, 255, 0.88),
+     1px  1px 0 rgba(255, 255, 255, 0.88);
 }
 
+.card-corner-tl {
+  top: 4px;
+  left: 5px;
+}
+
+.card-corner-br {
+  bottom: 4px;
+  right: 5px;
+  transform: rotate(180deg);
+}
+
+/* Farbvarianten mit klassischem Skyjo-Strahlenverlauf */
 .card-val-neg {
-  background: var(--card-neg-bg);
+  --face-grad:
+    radial-gradient(circle at 50% 45%, var(--card-neg-light) 0%, transparent 62%),
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255, 255, 255, 0.14) 0deg 14deg,
+      transparent 14deg 28deg
+    ),
+    linear-gradient(160deg, var(--card-neg-bg), var(--card-neg-deep));
 }
 
 .card-val-zero {
-  background: var(--card-zero-bg);
+  --face-grad:
+    radial-gradient(circle at 50% 45%, var(--card-zero-light) 0%, transparent 62%),
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255, 255, 255, 0.18) 0deg 14deg,
+      transparent 14deg 28deg
+    ),
+    linear-gradient(160deg, var(--card-zero-bg), var(--card-zero-deep));
 }
 
 .card-val-low {
-  background: var(--card-low-bg);
+  --face-grad:
+    radial-gradient(circle at 50% 45%, var(--card-low-light) 0%, transparent 62%),
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255, 255, 255, 0.18) 0deg 14deg,
+      transparent 14deg 28deg
+    ),
+    linear-gradient(160deg, var(--card-low-bg), var(--card-low-deep));
 }
 
 .card-val-mid {
-  background: var(--card-mid-bg);
+  --face-grad:
+    radial-gradient(circle at 50% 45%, var(--card-mid-light) 0%, transparent 62%),
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255, 255, 255, 0.24) 0deg 14deg,
+      transparent 14deg 28deg
+    ),
+    linear-gradient(160deg, var(--card-mid-bg), var(--card-mid-deep));
 }
 
 .card-val-high {
-  background: var(--card-high-bg);
+  --face-grad:
+    radial-gradient(circle at 50% 45%, var(--card-high-light) 0%, transparent 62%),
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255, 255, 255, 0.16) 0deg 14deg,
+      transparent 14deg 28deg
+    ),
+    linear-gradient(160deg, var(--card-high-bg), var(--card-high-deep));
 }
 
+/* Klassische bunte Skyjo-Kartenrückseite mit weißem Rand */
 .card-back {
+  background: var(--card-frame);
+  border-color: rgba(0, 0, 0, 0.18);
+}
+
+.card-back-inner {
+  flex: 1;
+  width: 100%;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: var(--card-back-bg);
-  border-color: rgba(148, 163, 184, 0.38);
-  color: rgba(250, 204, 21, 0.65);
+  overflow: hidden;
+  position: relative;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22), inset 0 0 18px rgba(0, 0, 0, 0.28);
+}
+
+.board-mini .card-back-inner {
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.22), inset 0 0 8px rgba(0, 0, 0, 0.22);
 }
 
 .card-back-mark {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  color: #fde047;
   font-size: 0.72rem;
-  letter-spacing: 0.12em;
-  font-weight: 800;
-  opacity: 0.8;
+  letter-spacing: 0.09em;
+  font-weight: 900;
+  transform: rotate(-16deg);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.42);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.pile-card .card-back-mark {
+  font-size: 0.78rem;
+  padding: 4px 9px;
 }
 
 .board-mini .card-back-mark {
-  font-size: 0.5rem;
-  letter-spacing: 0;
+  font-size: 0;
+  padding: 0;
+  width: 10px;
+  height: 6px;
+  border-width: 1px;
+  background: rgba(15, 23, 42, 0.85);
 }
 
 .card-cleared {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   background: rgba(255, 255, 255, 0.03);
-  border: 1.5px dashed rgba(255, 255, 255, 0.14);
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
   box-shadow: none;
   color: rgba(255, 255, 255, 0.22);
-  font-size: 0.9rem;
+  font-size: 0.95rem;
 }
 
 button.card-slot {
@@ -776,7 +1024,7 @@ button.card-slot:disabled {
 
 button.card-slot.is-selectable {
   border-color: var(--accent-strong);
-  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45), 0 8px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.65), 0 8px 20px rgba(0, 0, 0, 0.44);
 }
 
 button.card-slot.is-selectable:hover {
@@ -980,8 +1228,8 @@ button.card-slot.is-selectable:hover {
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.85), 0 8px 20px rgba(0, 0, 0, 0.4);
 }
 
-.card-pair-hint {
-  box-shadow: inset 0 0 0 2px rgba(250, 204, 21, 0.55), 0 6px 16px rgba(0, 0, 0, 0.32);
+.card-pair-hint .card-inner {
+  box-shadow: inset 0 0 0 2.5px rgba(250, 204, 21, 0.92), inset 0 0 12px rgba(250, 204, 21, 0.35);
 }
 
 .card-dimmed {
@@ -1040,9 +1288,25 @@ kbd {
     padding: 10px 10px 20px;
   }
   .pile-card {
-    width: 66px;
-    height: 94px;
-    font-size: 1.45rem;
+    width: 72px;
+    height: 104px;
+    font-size: 1.55rem;
+    padding: 4px;
+  }
+  .opponent-card,
+  .opponents-area.is-many .opponent-card {
+    width: 142px;
+    padding: 6px 7px 7px;
+  }
+  .board-self .card {
+    padding: 4px;
+    border-radius: 9px;
+  }
+  .board-self .card-inner {
+    border-radius: 6px;
+  }
+  .card-corner {
+    font-size: 0.56rem;
   }
   .active-player-area {
     padding: 12px;

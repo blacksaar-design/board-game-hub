@@ -891,6 +891,64 @@ function scheduleNextBotTurnIfNeeded() {
 }
 
 /**
+ * Befüllt ein Kartenelement im Look der Original-Skyjo-Karten
+ * (weißer Kartenrand, farbiger Strahlen-Innenbereich, zentrales Oval & Eckzahlen).
+ * @param {HTMLElement} target
+ * @param {number} value
+ * @param {boolean} showCorners
+ */
+function populateFaceCard(target, value, showCorners) {
+  target.classList.add(getCardColorClass(value));
+  const text = String(value);
+  const isSixNine = value === 6 || value === 9;
+  const isTwoChar = text.length >= 2;
+
+  const inner = document.createElement("span");
+  inner.className = "card-inner";
+
+  if (showCorners) {
+    const tl = document.createElement("span");
+    tl.className = isSixNine ? "card-corner card-corner-tl is-six-nine" : "card-corner card-corner-tl";
+    tl.textContent = text;
+    inner.appendChild(tl);
+  }
+
+  const oval = document.createElement("span");
+  oval.className = "card-center-oval";
+  const valSpan = document.createElement("span");
+  valSpan.className = "card-value";
+  if (isSixNine) valSpan.classList.add("is-six-nine");
+  if (isTwoChar) valSpan.classList.add("is-two-char");
+  valSpan.textContent = text;
+  oval.appendChild(valSpan);
+  inner.appendChild(oval);
+
+  if (showCorners) {
+    const br = document.createElement("span");
+    br.className = isSixNine ? "card-corner card-corner-br is-six-nine" : "card-corner card-corner-br";
+    br.textContent = text;
+    inner.appendChild(br);
+  }
+
+  target.replaceChildren(inner);
+}
+
+/**
+ * Befüllt ein verdecktes Kartenelement mit dem klassischen Skyjo-Rückseitenmuster.
+ * @param {HTMLElement} target
+ */
+function populateCardBack(target) {
+  target.classList.add("card-back");
+  const inner = document.createElement("span");
+  inner.className = "card-back-inner";
+  const mark = document.createElement("span");
+  mark.className = "card-back-mark";
+  mark.textContent = "SKYJO";
+  inner.appendChild(mark);
+  target.replaceChildren(inner);
+}
+
+/**
  * Erzeugt ein Kartenelement für offene, verdeckte oder abgebaute Slots.
  * @param {Readonly<ObservedSlot>} slot
  * @param {boolean} showCorner
@@ -903,21 +961,9 @@ function createCardVisual(slot, showCorner) {
     div.classList.add("card-cleared");
     div.textContent = "·";
   } else if (slot.status === "hidden") {
-    div.classList.add("card-back");
-    const mark = document.createElement("span");
-    mark.className = "card-back-mark";
-    mark.textContent = "SKYJO";
-    div.appendChild(mark);
+    populateCardBack(div);
   } else {
-    const val = slot.value ?? 0;
-    div.classList.add(getCardColorClass(val));
-    div.textContent = String(val);
-    if (showCorner) {
-      const corner = document.createElement("span");
-      corner.className = "card-corner";
-      corner.textContent = String(val);
-      div.appendChild(corner);
-    }
+    populateFaceCard(div, slot.value ?? 0, showCorner);
   }
   return div;
 }
@@ -935,12 +981,7 @@ function updateFaceCardElement(target, value) {
     target.textContent = "–";
     return;
   }
-  target.classList.add(getCardColorClass(value));
-  target.textContent = String(value);
-  const corner = document.createElement("span");
-  corner.className = "card-corner";
-  corner.textContent = String(value);
-  target.appendChild(corner);
+  populateFaceCard(target, value, true);
 }
 
 /** @param {Readonly<PlayerObservation>} obs */
@@ -994,6 +1035,9 @@ function getPromptText(obs) {
 /** @param {Readonly<PlayerObservation>} obs */
 function renderOpponents(obs) {
   dom.opponentsArea.replaceChildren();
+  const opponentCount = Math.max(0, obs.players.length - 1);
+  dom.opponentsArea.classList.toggle("is-many", opponentCount >= 4);
+
   for (const player of obs.players) {
     if (player.playerId === obs.viewerId) continue;
 
@@ -1029,11 +1073,14 @@ function renderOpponents(obs) {
 
     const stats = document.createElement("div");
     stats.className = "opponent-stats";
-    const sTotal = createEl("span", "", "Gesamt: ");
+    const sTotal = createEl("span", "", "Σ ");
+    sTotal.title = "Gesamtpunkte";
     sTotal.appendChild(createEl("strong", "", String(player.totalScore)));
-    const sVis = createEl("span", "", "Offen: ");
+    const sVis = createEl("span", "", "Offen ");
+    sVis.title = "Offene Punkte in dieser Runde";
     sVis.appendChild(createEl("strong", "", String(player.visibleSum)));
-    const sHid = createEl("span", "", "Verdeckt: ");
+    const sHid = createEl("span", "", "Verd. ");
+    sHid.title = "Verdeckte Karten";
     sHid.appendChild(createEl("strong", "", String(player.hiddenCount)));
     stats.append(sTotal, sVis, sHid);
 
@@ -1144,19 +1191,9 @@ function renderSelfBoard(obs) {
     }
 
     if (slot.status === "hidden") {
-      btn.classList.add("card-back");
-      const mark = document.createElement("span");
-      mark.className = "card-back-mark";
-      mark.textContent = "SKYJO";
-      btn.appendChild(mark);
+      populateCardBack(btn);
     } else {
-      const val = slot.value ?? 0;
-      btn.classList.add(getCardColorClass(val));
-      btn.textContent = String(val);
-      const corner = document.createElement("span");
-      corner.className = "card-corner";
-      corner.textContent = String(val);
-      btn.appendChild(corner);
+      populateFaceCard(btn, slot.value ?? 0, true);
     }
 
     if (positivePairPositions.has(pos)) {

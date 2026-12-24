@@ -33,11 +33,11 @@
       <div class="setup-card">
         <div class="setup-hero">
           <div class="hero-cards" aria-hidden="true">
-            <span class="mini-card card-val-neg">-2</span>
-            <span class="mini-card card-val-zero">0</span>
-            <span class="mini-card card-val-low">3</span>
-            <span class="mini-card card-val-mid">7</span>
-            <span class="mini-card card-val-high">12</span>
+            <span class="mini-card card-val-neg"><span class="mini-card-inner"><span class="mini-card-val">-2</span></span></span>
+            <span class="mini-card card-val-zero"><span class="mini-card-inner"><span class="mini-card-val">0</span></span></span>
+            <span class="mini-card card-val-low"><span class="mini-card-inner"><span class="mini-card-val">3</span></span></span>
+            <span class="mini-card card-val-mid"><span class="mini-card-inner"><span class="mini-card-val">7</span></span></span>
+            <span class="mini-card card-val-high"><span class="mini-card-inner"><span class="mini-card-val">12</span></span></span>
           </div>
           <h2>Partie starten</h2>
           <p class="setup-subtitle">
@@ -170,7 +170,9 @@
         <div class="piles-row">
           <button id="draw-pile-btn" type="button" class="pile pile-draw" aria-label="Vom Nachziehstapel ziehen">
             <span class="card card-back pile-card">
-              <span class="card-back-mark">SKYJO</span>
+              <span class="card-back-inner">
+                <span class="card-back-mark">SKYJO</span>
+              </span>
             </span>
             <span class="pile-label">Nachziehen <strong id="draw-pile-count">0</strong></span>
           </button>
