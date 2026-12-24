@@ -891,8 +891,87 @@ function scheduleNextBotTurnIfNeeded() {
 }
 
 /**
+ * Erzeugt eine gestochen scharfe SVG-Zahl mit dicker weißer Kontur
+ * im Stil der Original-Skyjo-Karten.
+ * @param {number} value
+ * @returns {SVGSVGElement}
+ */
+function createOutlinedValueSvg(value) {
+  const ns = "http://www.w3.org/2000/svg";
+  const text = String(value);
+  const isTwoChar = text.length >= 2;
+  const isSixNine = value === 6 || value === 9;
+
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("class", isTwoChar ? "card-value-svg is-two-char" : "card-value-svg");
+  svg.setAttribute("aria-hidden", "true");
+
+  if (isSixNine) {
+    const lineHalo = document.createElementNS(ns, "line");
+    lineHalo.setAttribute("x1", "31");
+    lineHalo.setAttribute("y1", "85");
+    lineHalo.setAttribute("x2", "69");
+    lineHalo.setAttribute("y2", "85");
+    lineHalo.setAttribute("stroke", "#ffffff");
+    lineHalo.setAttribute("stroke-width", "16");
+    lineHalo.setAttribute("stroke-linecap", "round");
+    svg.appendChild(lineHalo);
+  }
+
+  const textEl = document.createElementNS(ns, "text");
+  textEl.setAttribute("x", isTwoChar ? "49" : "50");
+  textEl.setAttribute("y", isSixNine ? "50" : "53");
+  textEl.setAttribute("text-anchor", "middle");
+  textEl.setAttribute("dominant-baseline", "central");
+  textEl.setAttribute("font-size", isTwoChar ? "68" : "80");
+  textEl.setAttribute("font-weight", "800");
+  textEl.setAttribute("font-family", 'Georgia, "Palatino Linotype", "Book Antiqua", serif');
+  textEl.setAttribute("letter-spacing", isTwoChar ? "-4" : "0");
+  textEl.setAttribute("fill", "#1c1826");
+  textEl.setAttribute("stroke", "#ffffff");
+  textEl.setAttribute("stroke-width", isTwoChar ? "18" : "20");
+  textEl.setAttribute("stroke-linejoin", "round");
+  textEl.setAttribute("stroke-linecap", "round");
+  textEl.setAttribute("paint-order", "stroke fill");
+  textEl.textContent = text;
+  svg.appendChild(textEl);
+
+  if (isSixNine) {
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", "32");
+    line.setAttribute("y1", "85");
+    line.setAttribute("x2", "68");
+    line.setAttribute("y2", "85");
+    line.setAttribute("stroke", "#1c1826");
+    line.setAttribute("stroke-width", "6");
+    line.setAttribute("stroke-linecap", "round");
+    svg.appendChild(line);
+  }
+
+  return svg;
+}
+
+/**
+ * Erzeugt ein schräges weißes Eck-Oval mit Zahl (wie auf den Original-Skyjo-Karten).
+ * @param {string} posClass
+ * @param {string} text
+ * @param {boolean} isSixNine
+ * @returns {HTMLSpanElement}
+ */
+function createCornerOval(posClass, text, isSixNine) {
+  const oval = document.createElement("span");
+  oval.className = `card-corner-oval ${posClass}`;
+  const num = document.createElement("span");
+  num.className = isSixNine ? "card-corner-text is-six-nine" : "card-corner-text";
+  num.textContent = text;
+  oval.appendChild(num);
+  return oval;
+}
+
+/**
  * Befüllt ein Kartenelement im Look der Original-Skyjo-Karten
- * (weißer Kartenrand, farbiger Strahlen-Innenbereich, zentrales Oval & Eckzahlen).
+ * (weißer Rand, Mosaik-Hintergrund, schräge weiße Eck-Ovale & konturierte Zahl).
  * @param {HTMLElement} target
  * @param {number} value
  * @param {boolean} showCorners
@@ -901,33 +980,18 @@ function populateFaceCard(target, value, showCorners) {
   target.classList.add(getCardColorClass(value));
   const text = String(value);
   const isSixNine = value === 6 || value === 9;
-  const isTwoChar = text.length >= 2;
 
   const inner = document.createElement("span");
   inner.className = "card-inner";
 
   if (showCorners) {
-    const tl = document.createElement("span");
-    tl.className = isSixNine ? "card-corner card-corner-tl is-six-nine" : "card-corner card-corner-tl";
-    tl.textContent = text;
-    inner.appendChild(tl);
+    inner.appendChild(createCornerOval("card-corner-tl", text, isSixNine));
   }
 
-  const oval = document.createElement("span");
-  oval.className = "card-center-oval";
-  const valSpan = document.createElement("span");
-  valSpan.className = "card-value";
-  if (isSixNine) valSpan.classList.add("is-six-nine");
-  if (isTwoChar) valSpan.classList.add("is-two-char");
-  valSpan.textContent = text;
-  oval.appendChild(valSpan);
-  inner.appendChild(oval);
+  inner.appendChild(createOutlinedValueSvg(value));
 
   if (showCorners) {
-    const br = document.createElement("span");
-    br.className = isSixNine ? "card-corner card-corner-br is-six-nine" : "card-corner card-corner-br";
-    br.textContent = text;
-    inner.appendChild(br);
+    inner.appendChild(createCornerOval("card-corner-br", text, isSixNine));
   }
 
   target.replaceChildren(inner);

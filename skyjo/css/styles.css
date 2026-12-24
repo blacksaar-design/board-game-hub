@@ -19,31 +19,27 @@
   --radius: 14px;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
 
-  /* Originalgetreue Skyjo-Kartenfarben */
-  --card-frame: #fbfaf5;
-  --card-ink: #111318;
-  --card-neg-bg: #2f3db8;
-  --card-neg-light: #6a7cff;
-  --card-neg-deep: #1b237a;
-  --card-zero-bg: #1fa8e8;
-  --card-zero-light: #89e5ff;
-  --card-zero-deep: #0b6fa6;
-  --card-low-bg: #36b532;
-  --card-low-light: #9ef05d;
-  --card-low-deep: #177a1c;
-  --card-mid-bg: #f5c714;
-  --card-mid-light: #fff38a;
-  --card-mid-deep: #c99100;
-  --card-high-bg: #e22929;
-  --card-high-light: #ff796b;
-  --card-high-deep: #991313;
+  /* Originalgetreue Skyjo-Kartenfarben (Mosaik nach Vorlage) */
+  --card-frame: #ffffff;
+  --card-ink: #1c1826;
+  --card-mosaic-url: url("../assets/mosaic.svg");
+  --card-neg-bg: #3b4fe0;
+  --card-neg-light: #e3e8ff;
+  --card-neg-deep: #1e2ec0;
+  --card-zero-bg: #20b4f2;
+  --card-zero-light: #dff7ff;
+  --card-zero-deep: #0277bd;
+  --card-low-bg: #43c637;
+  --card-low-light: #e4fce0;
+  --card-low-deep: #168222;
+  --card-mid-bg: #f6cf18;
+  --card-mid-light: #fff9cc;
+  --card-mid-deep: #d69300;
+  --card-high-bg: #ec3535;
+  --card-high-light: #ffe0e0;
+  --card-high-deep: #b31217;
   --card-back-bg:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.22) 0%, transparent 55%),
-    repeating-conic-gradient(
-      from 15deg at 50% 50%,
-      rgba(255, 255, 255, 0.14) 0deg 12deg,
-      transparent 12deg 24deg
-    ),
+    var(--card-mosaic-url),
     conic-gradient(
       from 210deg at 50% 50%,
       #2a3eb8,
@@ -288,23 +284,15 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--face-grad);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  background-image: var(--face-grad);
+  background-size: 100% 100%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
 }
 
-.mini-card-val {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 78%;
-  height: 58%;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.88);
-  color: var(--card-ink);
-  font-weight: 900;
-  font-size: 1.05rem;
-  letter-spacing: -0.04em;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
+.mini-card-inner .card-value-svg {
+  width: 92%;
+  height: auto;
 }
 
 .setup-hero h2 {
@@ -797,157 +785,136 @@ button.pile.is-selectable:hover .pile-card {
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
 }
 
-/* Innere bedruckte Kartenfläche mit Strahlenmuster */
+/* Innere bedruckte Kartenfläche mit Mosaikmuster nach Vorlage */
 .card-inner {
   position: relative;
   flex: 1;
   width: 100%;
-  border-radius: 7px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--face-grad);
+  background-image: var(--face-grad);
+  background-size: 100% 100%;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 
 .board-mini .card-inner {
   border-radius: 3px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 
 .pile-card .card-inner {
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
-/* Zentrales helles Oval wie auf den echten Skyjo-Karten */
-.card-center-oval {
+/* Zentrale SVG-Zahl mit dicker weißer Kontur wie auf den Originalkarten */
+.card-value-svg {
   position: relative;
+  z-index: 2;
+  width: 82%;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.16));
+}
+
+.card-value-svg.is-two-char {
+  width: 94%;
+}
+
+.board-mini .card-value-svg {
+  width: 92%;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.18));
+}
+
+.board-mini .card-value-svg.is-two-char {
+  width: 98%;
+}
+
+/* Schräge weiße Eck-Ovale exakt wie in der Kartenvorlage */
+.card-corner-oval {
+  position: absolute;
   z-index: 1;
-  display: inline-flex;
+  width: 62%;
+  height: 27%;
+  border-radius: 50%;
+  background: #ffffff;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 76%;
-  height: 58%;
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse at 50% 42%,
-    rgba(255, 255, 255, 0.96) 0%,
-    rgba(255, 255, 255, 0.86) 62%,
-    rgba(255, 255, 255, 0.52) 100%
-  );
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-}
-
-.board-mini .card-center-oval {
-  width: 82%;
-  height: 68%;
-}
-
-.card-value {
-  color: var(--card-ink);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
-}
-
-.card-value.is-two-char {
-  font-size: 0.82em;
-  letter-spacing: -0.06em;
-}
-
-.card-value.is-six-nine,
-.card-corner.is-six-nine {
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 2px;
-}
-
-.card-corner {
-  position: absolute;
-  z-index: 2;
-  font-size: 0.68rem;
-  line-height: 1;
-  font-weight: 900;
-  letter-spacing: -0.03em;
-  color: var(--card-ink);
-  text-shadow:
-    -1px -1px 0 rgba(255, 255, 255, 0.88),
-     1px -1px 0 rgba(255, 255, 255, 0.88),
-    -1px  1px 0 rgba(255, 255, 255, 0.88),
-     1px  1px 0 rgba(255, 255, 255, 0.88);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 .card-corner-tl {
-  top: 4px;
-  left: 5px;
+  top: -4%;
+  left: -13%;
+  transform: rotate(-31deg);
+  padding-top: 7%;
+  padding-left: 10%;
 }
 
 .card-corner-br {
-  bottom: 4px;
-  right: 5px;
-  transform: rotate(180deg);
+  bottom: -4%;
+  right: -13%;
+  transform: rotate(149deg);
+  padding-top: 7%;
+  padding-left: 10%;
 }
 
-/* Farbvarianten mit klassischem Skyjo-Strahlenverlauf */
+.card-corner-text {
+  color: var(--card-ink);
+  font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+  font-weight: 800;
+  font-size: 0.92rem;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  transform: rotate(22deg);
+}
+
+.pile-card .card-corner-text {
+  font-size: 0.86rem;
+}
+
+.card-corner-text.is-six-nine {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 1.5px;
+}
+
+/* Farbvarianten: helles Zentrum + kräftiger Rand + Voronoi-Mosaik */
 .card-val-neg {
   --face-grad:
-    radial-gradient(circle at 50% 45%, var(--card-neg-light) 0%, transparent 62%),
-    repeating-conic-gradient(
-      from 0deg at 50% 50%,
-      rgba(255, 255, 255, 0.14) 0deg 14deg,
-      transparent 14deg 28deg
-    ),
-    linear-gradient(160deg, var(--card-neg-bg), var(--card-neg-deep));
+    var(--card-mosaic-url),
+    radial-gradient(ellipse at 50% 50%, var(--card-neg-light) 0%, #8e9df0 34%, var(--card-neg-bg) 68%, var(--card-neg-deep) 100%);
 }
 
 .card-val-zero {
   --face-grad:
-    radial-gradient(circle at 50% 45%, var(--card-zero-light) 0%, transparent 62%),
-    repeating-conic-gradient(
-      from 0deg at 50% 50%,
-      rgba(255, 255, 255, 0.18) 0deg 14deg,
-      transparent 14deg 28deg
-    ),
-    linear-gradient(160deg, var(--card-zero-bg), var(--card-zero-deep));
+    var(--card-mosaic-url),
+    radial-gradient(ellipse at 50% 50%, var(--card-zero-light) 0%, #7ad8fa 34%, var(--card-zero-bg) 68%, var(--card-zero-deep) 100%);
 }
 
 .card-val-low {
   --face-grad:
-    radial-gradient(circle at 50% 45%, var(--card-low-light) 0%, transparent 62%),
-    repeating-conic-gradient(
-      from 0deg at 50% 50%,
-      rgba(255, 255, 255, 0.18) 0deg 14deg,
-      transparent 14deg 28deg
-    ),
-    linear-gradient(160deg, var(--card-low-bg), var(--card-low-deep));
+    var(--card-mosaic-url),
+    radial-gradient(ellipse at 50% 50%, var(--card-low-light) 0%, #8ee37f 34%, var(--card-low-bg) 68%, var(--card-low-deep) 100%);
 }
 
 .card-val-mid {
   --face-grad:
-    radial-gradient(circle at 50% 45%, var(--card-mid-light) 0%, transparent 62%),
-    repeating-conic-gradient(
-      from 0deg at 50% 50%,
-      rgba(255, 255, 255, 0.24) 0deg 14deg,
-      transparent 14deg 28deg
-    ),
-    linear-gradient(160deg, var(--card-mid-bg), var(--card-mid-deep));
+    var(--card-mosaic-url),
+    radial-gradient(ellipse at 50% 50%, var(--card-mid-light) 0%, #fae36e 36%, var(--card-mid-bg) 70%, var(--card-mid-deep) 100%);
 }
 
 .card-val-high {
   --face-grad:
-    radial-gradient(circle at 50% 45%, var(--card-high-light) 0%, transparent 62%),
-    repeating-conic-gradient(
-      from 0deg at 50% 50%,
-      rgba(255, 255, 255, 0.16) 0deg 14deg,
-      transparent 14deg 28deg
-    ),
-    linear-gradient(160deg, var(--card-high-bg), var(--card-high-deep));
+    var(--card-mosaic-url),
+    radial-gradient(ellipse at 50% 50%, var(--card-high-light) 0%, #f58484 34%, var(--card-high-bg) 68%, var(--card-high-deep) 100%);
 }
 
-/* Klassische bunte Skyjo-Kartenrückseite mit weißem Rand */
+/* Klassische bunte Skyjo-Kartenrückseite mit Mosaikmuster & weißem Rand */
 .card-back {
   background: var(--card-frame);
   border-color: rgba(0, 0, 0, 0.18);
@@ -956,14 +923,15 @@ button.pile.is-selectable:hover .pile-card {
 .card-back-inner {
   flex: 1;
   width: 100%;
-  border-radius: 7px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--card-back-bg);
+  background-image: var(--card-back-bg);
+  background-size: 100% 100%;
   overflow: hidden;
   position: relative;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22), inset 0 0 18px rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), inset 0 0 18px rgba(0, 0, 0, 0.24);
 }
 
 .board-mini .card-back-inner {
@@ -1305,8 +1273,8 @@ kbd {
   .board-self .card-inner {
     border-radius: 6px;
   }
-  .card-corner {
-    font-size: 0.56rem;
+  .card-corner-text {
+    font-size: 0.72rem;
   }
   .active-player-area {
     padding: 12px;
