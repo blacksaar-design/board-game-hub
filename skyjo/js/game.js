@@ -1,0 +1,1518 @@
+// @ts-check
+/**
+ * Browser-UI-Controller für Skyjo (Board Game Hub).
+ * Rendert ausschließlich aus `PlayerObservation` — keine eigene Spiellogik,
+ * kein Zugriff auf verdeckte Karten oder die Reihenfolge des Nachziehstapels.
+ */
+
+import { createBot } from "./bots/registry.js";
+import { applyAction, createGame, startNextRound } from "./engine/engine.js";
+import { createClientController, createHostController } from "./network/HostLogic.js";
+import {
+  createBroadcastChannelBridge,
+  generateRoomCode,
+  isBroadcastChannelSupported,
+  normalizeRoomCode,
+} from "./network/SocketBridge.js";
+import { buildObservation } from "./observations/builder.js";
+import { ActionType, EventType, GamePhase, TurnSubPhase } from "./types.js";
+import { createSoundManager } from "./ui/SoundManager.js";
+
+/**
+ * @typedef {import("./engine/state.js").GameState} GameState
+ * @typedef {import("./observations/builder.js").PlayerObservation} PlayerObservation
+ * @typedef {import("./observations/builder.js").ObservedSlot} ObservedSlot
+ * @typedef {import("./bots/base.js").Bot} Bot
+ * @typedef {import("./types.js").GameEvent} GameEvent
+ */
+
+/**
+ * @typedef {Object} SeatConfig
+ * @property {string} name
+ * @property {"human" | "random" | "easy" | "medium" | "hard"} controller
+ */
+
+const CONTROLLER_OPTIONS = Object.freeze([
+  { value: "human", label: "Mensch" },
+  { value: "easy", label: "Bot: Leicht" },
+  { value: "medium", label: "Bot: Mittel" },
+  { value: "hard", label: "Bot: Stark" },
+  { value: "random", label: "Bot: Zufall" },
+]);
+
+const DEFAULT_NAMES = [
+  "Du",
+  "Alex",
+  "Sam",
+  "Mia",
+  "Lukas",
+  "Lea",
+  "Jonas",
+  "Hannah",
+];
+
+/** @type {{
+ *   mode: "local" | "mp_host" | "mp_client",
+ *   seats: SeatConfig[],
+ *   botSpeedMs: number,
+ *   seedInput: string,
+ *   gameSeed: string,
+ *   state: GameState | null,
+ *   bots: Array<Bot | null>,
+ *   humanCount: number,
+ *   activeHumanViewer: number,
+ *   lastPrivacyPlayer: number | null,
+ *   resolveMode: "swap" | "discard",
+ *   botTimer: number | null,
+ *   toastTimer: number | null,
+ *   logs: Array<{ text: string, highlight: boolean }>,
+ *   mpHost: ReturnType<typeof createHostController> | null,
+ *   mpClient: ReturnType<typeof createClientController> | null,
+ *   mpLobby: import("./network/HostLogic.js").LobbySnapshot | null,
+ *   mpObservation: Readonly<PlayerObservation> | null,
+ *   mpMyPlayerId: number | null,
+ *   lastMove: { playerId: number, position: number } | null,
+ *   lastEventText: string,
+ * }} */
+const appState = {
+  mode: "local",
+  seats: [],
+  botSpeedMs: 520,
+  seedInput: "",
+  gameSeed: "",
+  state: null,
+  bots: [],
+  humanCount: 0,
+  activeHumanViewer: 0,
+  lastPrivacyPlayer: null,
+  resolveMode: "swap",
+  botTimer: null,
+  toastTimer: null,
+  logs: [],
+  mpHost: null,
+  mpClient: null,
+  mpLobby: null,
+  mpObservation: null,
+  mpMyPlayerId: null,
+  lastMove: null,
+  lastEventText: "",
+};
+
+const sound = createSoundManager();
+
+/** @param {string} id */
+function el(id) {
+  const node = document.getElementById(id);
+  if (!node) {
+    throw new Error(`Fehlendes DOM-Element: #${id}`);
+  }
+  return node;
+}
+
+function createEl(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/**
+ * Erzeugt ein DOM-Referenzobjekt erst beim Start im Browser (damit Node-Smoke-Tests
+ * das Modul sauber importieren können).
+ */
+function initBrowserApp() {
+const dom = {
+  setupScreen: el("setup-screen"),
+  gameScreen: el("game-screen"),
+  hudInfo: el("hud-info"),
+  hudRound: el("hud-round"),
+  hudPhase: el("hud-phase"),
+  hudTurn: el("hud-turn"),
+  btnToggleSound: el("btn-toggle-sound"),
+  btnToggleLog: el("btn-toggle-log"),
+  btnNewGame: el("btn-new-game"),
+  setupPlayerCount: /** @type {HTMLSelectElement} */ (el("setup-player-count")),
+  setupBotSpeed: /** @type {HTMLSelectElement} */ (el("setup-bot-speed")),
+  setupSeed: /** @type {HTMLInputElement} */ (el("setup-seed")),
+  setupSeats: el("setup-seats"),
+  btnStartGame: el("btn-start-game"),
+  tabLocal: el("tab-local"),
+  tabMp: el("tab-mp"),
+  setupLocalPanel: el("setup-local-panel"),
+  setupMpPanel: el("setup-mp-panel"),
+  mpEntry: el("mp-entry"),
+  mpLobby: el("mp-lobby"),
+  mpName: /** @type {HTMLInputElement} */ (el("mp-name")),
+  mpBotSpeed: /** @type {HTMLSelectElement} */ (el("mp-bot-speed")),
+  mpRoomInput: /** @type {HTMLInputElement} */ (el("mp-room-input")),
+  btnMpHost: el("btn-mp-host"),
+  btnMpJoin: el("btn-mp-join"),
+  mpRoomCode: el("mp-room-code"),
+  btnMpCopy: el("btn-mp-copy"),
+  btnMpLeave: el("btn-mp-leave"),
+  mpSeatList: el("mp-seat-list"),
+  mpHostControls: el("mp-host-controls"),
+  btnMpAddEasy: el("btn-mp-add-easy"),
+  btnMpAddMedium: el("btn-mp-add-medium"),
+  btnMpAddHard: el("btn-mp-add-hard"),
+  btnMpStart: /** @type {HTMLButtonElement} */ (el("btn-mp-start")),
+  mpClientWait: el("mp-client-wait"),
+  opponentsArea: el("opponents-area"),
+  drawPileBtn: /** @type {HTMLButtonElement} */ (el("draw-pile-btn")),
+  drawPileCount: el("draw-pile-count"),
+  drawnSlot: el("drawn-slot"),
+  drawnCardVisual: el("drawn-card-visual"),
+  discardPileBtn: /** @type {HTMLButtonElement} */ (el("discard-pile-btn")),
+  discardCardVisual: el("discard-card-visual"),
+  promptText: el("prompt-text"),
+  lastEventText: el("last-event-text"),
+  modeControls: el("mode-controls"),
+  btnModeSwap: /** @type {HTMLButtonElement} */ (el("btn-mode-swap")),
+  btnModeDiscard: /** @type {HTMLButtonElement} */ (el("btn-mode-discard")),
+  btnCancelDiscard: /** @type {HTMLButtonElement} */ (el("btn-cancel-discard")),
+  activePlayerArea: el("active-player-area"),
+  selfName: el("self-name"),
+  selfBadges: el("self-badges"),
+  selfTotal: el("self-total"),
+  selfVisible: el("self-visible"),
+  selfHidden: el("self-hidden"),
+  selfBoard: el("self-board"),
+  logPanel: el("log-panel"),
+  btnCloseLog: el("btn-close-log"),
+  eventLog: el("event-log"),
+  modalOverlay: el("modal-overlay"),
+  modalTitle: el("modal-title"),
+  modalSubtitle: el("modal-subtitle"),
+  modalContent: el("modal-content"),
+  modalActions: el("modal-actions"),
+  privacyOverlay: el("privacy-overlay"),
+  privacyTitle: el("privacy-title"),
+  privacySubtitle: el("privacy-subtitle"),
+  btnPrivacyReady: el("btn-privacy-ready"),
+  toast: el("toast"),
+};
+
+/** @param {number} value */
+function getCardColorClass(value) {
+  if (value < 0) return "card-val-neg";
+  if (value === 0) return "card-val-zero";
+  if (value <= 4) return "card-val-low";
+  if (value <= 8) return "card-val-mid";
+  return "card-val-high";
+}
+
+/** @param {string} controller */
+function getControllerLabel(controller) {
+  const found = CONTROLLER_OPTIONS.find((o) => o.value === controller);
+  return found ? found.label : controller;
+}
+
+/** @param {string} text */
+function showToast(text) {
+  if (appState.toastTimer !== null) {
+    window.clearTimeout(appState.toastTimer);
+  }
+  dom.toast.textContent = text;
+  dom.toast.hidden = false;
+  appState.toastTimer = window.setTimeout(() => {
+    dom.toast.hidden = true;
+    appState.toastTimer = null;
+  }, 2400);
+}
+
+/**
+ * Erzeugt ein sicheres Seed-String (nur für Setup außerhalb der Engine).
+ * @returns {string}
+ */
+function generateRandomSeed() {
+  if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+    const arr = new Uint32Array(2);
+    window.crypto.getRandomValues(arr);
+    return `${arr[0].toString(36)}-${arr[1].toString(36)}`;
+  }
+  return `${Date.now().toString(36)}`;
+}
+
+function clearBotTimer() {
+  if (appState.botTimer !== null) {
+    window.clearTimeout(appState.botTimer);
+    appState.botTimer = null;
+  }
+}
+
+/** @param {number} count */
+function ensureSeatConfigs(count) {
+  while (appState.seats.length < count) {
+    const i = appState.seats.length;
+    /** @type {SeatConfig["controller"]} */
+    const defaultCtrl =
+      i === 0 ? "human" : i === 1 ? "easy" : i === 2 ? "medium" : "hard";
+    appState.seats.push({
+      name: DEFAULT_NAMES[i] ?? `Spieler ${i + 1}`,
+      controller: defaultCtrl,
+    });
+  }
+  if (appState.seats.length > count) {
+    appState.seats.length = count;
+  }
+}
+
+function renderSetupSeats() {
+  const count = Number(dom.setupPlayerCount.value);
+  ensureSeatConfigs(count);
+  dom.setupSeats.replaceChildren();
+
+  appState.seats.forEach((seat, idx) => {
+    const row = document.createElement("div");
+    row.className = "seat-row";
+
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.maxLength = 20;
+    nameInput.value = seat.name;
+    nameInput.placeholder = `Spieler ${idx + 1}`;
+    nameInput.setAttribute("aria-label", `Name Spieler ${idx + 1}`);
+    nameInput.addEventListener("input", () => {
+      appState.seats[idx].name = nameInput.value.trim() || `Spieler ${idx + 1}`;
+    });
+
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `Steuerung Spieler ${idx + 1}`);
+    for (const opt of CONTROLLER_OPTIONS) {
+      const option = document.createElement("option");
+      option.value = opt.value;
+      option.textContent = opt.label;
+      if (opt.value === seat.controller) option.selected = true;
+      select.appendChild(option);
+    }
+    select.addEventListener("change", () => {
+      appState.seats[idx].controller = /** @type {SeatConfig["controller"]} */ (select.value);
+    });
+
+    row.append(nameInput, select);
+    dom.setupSeats.appendChild(row);
+  });
+}
+
+/**
+ * Formatiert ein `GameEvent` menschenlesbar für das Zugprotokoll.
+ * Verbirgt `DECK_DRAWN`-Werte (nur Anzahl sichtbar).
+ * @param {GameEvent} event
+ * @returns {{ text: string, highlight: boolean } | null}
+ */
+function formatEvent(event) {
+  const p = event.payload;
+  const name = (id) => appState.seats[/** @type {number} */ (id)]?.name ?? `Spieler ${Number(id) + 1}`;
+
+  switch (event.type) {
+    case EventType.ROUND_STARTED:
+      return {
+        text: `Runde ${p.roundNumber} gestartet (Ablage: ${p.topDiscardCard}).`,
+        highlight: true,
+      };
+    case EventType.INITIAL_CARD_REVEALED:
+      return {
+        text: `${name(p.playerId)} deckt Startkarte ${p.value} auf.`,
+        highlight: false,
+      };
+    case EventType.STARTING_PLAYER_SELECTED: {
+      const extra = p.wasRandomTieBreak ? " (Gleichstand, Zufall)" : "";
+      return {
+        text: `${name(p.playerId)} beginnt die Runde${extra}.`,
+        highlight: true,
+      };
+    }
+    case EventType.DISCARD_TAKEN:
+      return {
+        text: `${name(p.playerId)} nimmt ${p.takenValue} vom Ablagestapel und legt ${p.replacedValue} ab.`,
+        highlight: false,
+      };
+    case EventType.DECK_DRAWN:
+      return {
+        text: `${name(p.playerId)} zieht eine Karte vom Nachziehstapel.`,
+        highlight: false,
+      };
+    case EventType.DRAWN_SWAPPED:
+      return {
+        text: `${name(p.playerId)} tauscht gezogene Karte (${p.drawnValue}) gegen ${p.replacedValue}.`,
+        highlight: false,
+      };
+    case EventType.DRAWN_DISCARDED_AND_REVEALED:
+      return {
+        text: `${name(p.playerId)} wirft ${p.discardedDrawnValue} ab und deckt ${p.revealedValue} auf.`,
+        highlight: false,
+      };
+    case EventType.DECK_RESHUFFLED:
+      return {
+        text: `Nachziehstapel neu gemischt (${p.newDrawPileCount} Karten).`,
+        highlight: true,
+      };
+    case EventType.COLUMN_CLEARED:
+      return {
+        text: `Spalte ${Number(p.column) + 1} abgebaut! ${name(p.playerId)} entfernt 3× (${p.value}).`,
+        highlight: true,
+      };
+    case EventType.FINAL_TURNS_TRIGGERED:
+      return {
+        text: `Letzte Runde! ${name(p.finisherIndex)} hat alle Karten aufgedeckt.`,
+        highlight: true,
+      };
+    case EventType.ROUND_ENDED:
+      return {
+        text: `Runde ${p.roundNumber} beendet.`,
+        highlight: true,
+      };
+    case EventType.GAME_ENDED: {
+      const winners = /** @type {number[]} */ (p.winners).map((id) => name(id)).join(", ");
+      return {
+        text: `Spielende! Sieger: ${winners} (${p.minScore} Punkte).`,
+        highlight: true,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/** @param {GameEvent[]} events */
+function appendEvents(events) {
+  for (const event of events) {
+    const entry = formatEvent(event);
+    if (entry) {
+      appState.logs.unshift(entry);
+      appState.lastEventText = entry.text;
+    }
+
+    switch (event.type) {
+      case EventType.INITIAL_CARD_REVEALED:
+        appState.lastMove = {
+          playerId: /** @type {number} */ (event.payload.playerId),
+          position: /** @type {number} */ (event.payload.position),
+        };
+        sound.playFlip();
+        break;
+      case EventType.DECK_DRAWN:
+        sound.playDraw();
+        break;
+      case EventType.DISCARD_TAKEN:
+      case EventType.DRAWN_SWAPPED:
+        appState.lastMove = {
+          playerId: /** @type {number} */ (event.payload.playerId),
+          position: /** @type {number} */ (event.payload.position),
+        };
+        sound.playSwap();
+        break;
+      case EventType.DRAWN_DISCARDED_AND_REVEALED:
+        appState.lastMove = {
+          playerId: /** @type {number} */ (event.payload.playerId),
+          position: /** @type {number} */ (event.payload.position),
+        };
+        sound.playFlip();
+        break;
+      case EventType.COLUMN_CLEARED:
+        sound.playColumnClear();
+        if (entry) showToast(entry.text);
+        break;
+      case EventType.FINAL_TURNS_TRIGGERED:
+        sound.playFinalTurn();
+        if (entry) showToast(entry.text);
+        break;
+      case EventType.ROUND_ENDED:
+        sound.playRoundEnd();
+        break;
+      case EventType.GAME_ENDED:
+        sound.playWin();
+        break;
+      case EventType.ROUND_STARTED:
+        appState.lastMove = null;
+        break;
+      default:
+        break;
+    }
+  }
+  if (appState.logs.length > 80) {
+    appState.logs.length = 80;
+  }
+}
+
+function renderLogs() {
+  dom.eventLog.replaceChildren();
+  for (const item of appState.logs) {
+    const li = document.createElement("li");
+    li.textContent = item.text;
+    if (item.highlight) li.className = "log-highlight";
+    dom.eventLog.appendChild(li);
+  }
+}
+
+/**
+ * Bestimmt, aus wessen Sicht das Spielfeld gerade gerendert wird.
+ * Bei genau 1 menschlichen Spieler ist es immer dessen eigene Sicht.
+ * Bei mehreren Menschen wechselt die Sicht zum aktiven Menschen (mit Sichtschutz).
+ * Bei reinen Bot-Partien wird die Sicht von Spieler 0 (nur öffentliche Karten) gezeigt.
+ * @returns {number}
+ */
+function getCurrentViewerId() {
+  if (!appState.state) return 0;
+  if (appState.humanCount === 0) return 0;
+  if (appState.humanCount === 1) {
+    return appState.seats.findIndex((s) => s.controller === "human");
+  }
+  const active = appState.state.currentPlayer;
+  if (appState.seats[active]?.controller === "human") {
+    appState.activeHumanViewer = active;
+    return active;
+  }
+  return appState.activeHumanViewer;
+}
+
+/** @param {number} playerId */
+function isHumanPlayer(playerId) {
+  if (appState.mode !== "local") {
+    return appState.mpLobby?.seats[playerId]?.controller === "human";
+  }
+  return appState.seats[playerId]?.controller === "human";
+}
+
+function disconnectMultiplayer() {
+  if (appState.mpHost) {
+    appState.mpHost.close();
+    appState.mpHost = null;
+  }
+  if (appState.mpClient) {
+    appState.mpClient.leave();
+    appState.mpClient = null;
+  }
+  appState.mpLobby = null;
+  appState.mpObservation = null;
+  appState.mpMyPlayerId = null;
+  appState.mode = "local";
+}
+
+/** @param {"local" | "mp"} tab */
+function switchSetupTab(tab) {
+  const isLocal = tab === "local";
+  dom.tabLocal.classList.toggle("active", isLocal);
+  dom.tabLocal.setAttribute("aria-selected", String(isLocal));
+  dom.tabMp.classList.toggle("active", !isLocal);
+  dom.tabMp.setAttribute("aria-selected", String(!isLocal));
+  dom.setupLocalPanel.hidden = !isLocal;
+  dom.setupMpPanel.hidden = isLocal;
+}
+
+function renderMpLobby() {
+  const lobby = appState.mpLobby;
+  if (!lobby) {
+    dom.mpEntry.hidden = false;
+    dom.mpLobby.hidden = true;
+    return;
+  }
+
+  dom.mpEntry.hidden = true;
+  dom.mpLobby.hidden = false;
+  dom.mpRoomCode.textContent = lobby.roomCode;
+
+  dom.mpSeatList.replaceChildren();
+  for (const seat of lobby.seats) {
+    const li = createEl("li", "mp-seat-item");
+    const nameSpan = createEl("span", "", seat.name);
+    const meta = createEl("div", "mp-seat-meta");
+
+    const badge = createEl(
+      "span",
+      seat.isHost ? "badge badge-accent" : "badge",
+      seat.isHost
+        ? "Host"
+        : seat.controller === "human"
+          ? seat.connected
+            ? "Mensch"
+            : "Getrennt"
+          : getControllerLabel(seat.controller),
+    );
+    meta.appendChild(badge);
+
+    if (appState.mode === "mp_host" && !seat.isHost) {
+      const removeBtn = /** @type {HTMLButtonElement} */ (
+        createEl("button", "btn btn-ghost btn-sm", "✕")
+      );
+      removeBtn.type = "button";
+      removeBtn.title = "Entfernen";
+      removeBtn.addEventListener("click", () => appState.mpHost?.removeSeat(seat.playerId));
+      meta.appendChild(removeBtn);
+    }
+
+    li.append(nameSpan, meta);
+    dom.mpSeatList.appendChild(li);
+  }
+
+  const isHost = appState.mode === "mp_host";
+  dom.mpHostControls.hidden = !isHost;
+  dom.mpClientWait.hidden = isHost;
+  if (isHost) {
+    dom.btnMpStart.disabled = lobby.seats.length < 2;
+    const roomFull = lobby.seats.length >= lobby.maxPlayers;
+    dom.btnMpAddEasy.toggleAttribute("disabled", roomFull);
+    dom.btnMpAddMedium.toggleAttribute("disabled", roomFull);
+    dom.btnMpAddHard.toggleAttribute("disabled", roomFull);
+  }
+}
+
+/** @param {import("./network/HostLogic.js").LobbySnapshot} lobby */
+function syncSeatsFromLobby(lobby) {
+  appState.mpLobby = lobby;
+  appState.seats = lobby.seats.map((seat) => ({
+    name: seat.name,
+    controller: seat.controller,
+  }));
+
+  if (lobby.status === "in_game") {
+    dom.setupScreen.hidden = true;
+    dom.gameScreen.hidden = false;
+    dom.hudInfo.hidden = false;
+    dom.btnToggleLog.hidden = false;
+    dom.btnNewGame.hidden = false;
+  } else {
+    dom.gameScreen.hidden = true;
+    dom.hudInfo.hidden = true;
+    dom.btnToggleLog.hidden = true;
+    dom.btnNewGame.hidden = true;
+    dom.modalOverlay.hidden = true;
+    dom.privacyOverlay.hidden = true;
+    dom.setupScreen.hidden = false;
+    switchSetupTab("mp");
+    renderMpLobby();
+  }
+}
+
+function hostMultiplayerRoom() {
+  if (!isBroadcastChannelSupported()) {
+    showToast("Dein Browser unterstützt BroadcastChannel nicht.");
+    return;
+  }
+  disconnectMultiplayer();
+  const roomCode = generateRoomCode();
+  const bridge = createBroadcastChannelBridge({ roomCode, isHost: true });
+  const hostName = dom.mpName.value.trim() || "Host";
+  const botSpeedMs = Number(dom.mpBotSpeed.value) || 520;
+
+  appState.mode = "mp_host";
+  appState.logs = [];
+  appState.lastMove = null;
+  appState.lastEventText = "";
+  appState.mpMyPlayerId = 0;
+  appState.mpHost = createHostController({
+    bridge,
+    hostName,
+    botSpeedMs,
+    onLobbyChange: (snapshot) => syncSeatsFromLobby(snapshot),
+    onEvents: (events) => {
+      appendEvents(events);
+      renderLogs();
+    },
+    onHostObservation: (obs) => {
+      if (obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE) {
+        appState.resolveMode = "swap";
+      }
+      appState.mpObservation = obs;
+      render();
+    },
+  });
+
+  syncSeatsFromLobby(appState.mpHost.getLobbySnapshot());
+  showToast(`Raum ${roomCode} erstellt — teile den Code mit einem zweiten Tab.`);
+}
+
+function joinMultiplayerRoom() {
+  if (!isBroadcastChannelSupported()) {
+    showToast("Dein Browser unterstützt BroadcastChannel nicht.");
+    return;
+  }
+  const roomCode = normalizeRoomCode(dom.mpRoomInput.value);
+  if (!roomCode) {
+    showToast("Bitte gib einen gültigen Raumcode ein.");
+    return;
+  }
+  disconnectMultiplayer();
+  const bridge = createBroadcastChannelBridge({ roomCode, isHost: false });
+  const playerName = dom.mpName.value.trim() || "Gast";
+
+  appState.mode = "mp_client";
+  appState.logs = [];
+  appState.lastMove = null;
+  appState.lastEventText = "";
+  appState.mpClient = createClientController({
+    bridge,
+    playerName,
+    onJoined: (playerId, lobby) => {
+      appState.mpMyPlayerId = playerId;
+      syncSeatsFromLobby(lobby);
+      showToast(`Raum ${lobby.roomCode} beigetreten.`);
+    },
+    onJoinRejected: (message) => {
+      showToast(message);
+      disconnectMultiplayer();
+      renderMpLobby();
+    },
+    onLobbyChange: (lobby) => syncSeatsFromLobby(lobby),
+    onEvents: (events) => {
+      appendEvents(events);
+      renderLogs();
+    },
+    onObservation: (obs) => {
+      if (obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE) {
+        appState.resolveMode = "swap";
+      }
+      appState.mpObservation = obs;
+      render();
+    },
+    onActionRejected: (message) => showToast(message),
+    onHostClosed: (message) => {
+      showToast(message);
+      disconnectMultiplayer();
+      showSetupScreen();
+      switchSetupTab("mp");
+      renderMpLobby();
+    },
+  });
+
+  appState.mpClient.join();
+}
+
+/**
+ * Führt eine neue Partie mit den aktuellen Lobby-Einstellungen aus.
+ * @param {string} [overrideSeed]
+ */
+function startGame(overrideSeed) {
+  disconnectMultiplayer();
+  clearBotTimer();
+  appState.mode = "local";
+  appState.botSpeedMs = Number(dom.setupBotSpeed.value) || 520;
+  appState.seedInput = dom.setupSeed.value.trim();
+  appState.gameSeed = overrideSeed ?? (appState.seedInput || generateRandomSeed());
+  appState.logs = [];
+  appState.lastMove = null;
+  appState.lastEventText = "";
+  appState.resolveMode = "swap";
+  appState.lastPrivacyPlayer = null;
+  appState.humanCount = appState.seats.filter((s) => s.controller === "human").length;
+  appState.activeHumanViewer = Math.max(
+    0,
+    appState.seats.findIndex((s) => s.controller === "human"),
+  );
+
+  appState.bots = appState.seats.map((seat, idx) => {
+    if (seat.controller === "human") return null;
+    const bot = createBot(seat.controller, {
+      id: `${seat.controller}#${idx}`,
+      seed: `${appState.gameSeed}:seat-${idx}`,
+    });
+    bot.reset?.(idx, appState.gameSeed);
+    return bot;
+  });
+
+  const { state, events } = createGame({
+    numPlayers: appState.seats.length,
+    seed: appState.gameSeed,
+  });
+  appState.state = state;
+  appendEvents(events);
+
+  dom.setupScreen.hidden = true;
+  dom.gameScreen.hidden = false;
+  dom.hudInfo.hidden = false;
+  dom.btnToggleLog.hidden = false;
+  dom.btnNewGame.hidden = false;
+  dom.modalOverlay.hidden = true;
+  dom.privacyOverlay.hidden = true;
+
+  render();
+  scheduleNextBotTurnIfNeeded();
+}
+
+function showSetupScreen() {
+  clearBotTimer();
+  const wasMp = appState.mode !== "local";
+  if (appState.mode === "mp_host" && appState.mpHost?.isInGame()) {
+    appState.mpHost.returnToLobby();
+    return;
+  }
+  disconnectMultiplayer();
+  appState.state = null;
+  dom.gameScreen.hidden = true;
+  dom.hudInfo.hidden = true;
+  dom.btnToggleLog.hidden = true;
+  dom.btnNewGame.hidden = true;
+  dom.logPanel.hidden = true;
+  dom.modalOverlay.hidden = true;
+  dom.privacyOverlay.hidden = true;
+  dom.setupScreen.hidden = false;
+  switchSetupTab(wasMp ? "mp" : "local");
+  renderMpLobby();
+}
+
+/**
+ * Wendet eine Aktion sicher auf die Engine (bzw. Host/Client-Bridge) an.
+ * @param {import("./types.js").Action} action
+ */
+function dispatchAction(action) {
+  if (appState.mode === "mp_host") {
+    try {
+      appState.mpHost?.submitHostAction(action);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    }
+    return;
+  }
+  if (appState.mode === "mp_client") {
+    appState.mpClient?.submitAction(action);
+    return;
+  }
+  if (!appState.state) return;
+  const result = applyAction(appState.state, action);
+  appState.state = result.state;
+  appendEvents(result.events);
+
+  if (appState.state.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE) {
+    appState.resolveMode = "swap";
+  }
+
+  render();
+  scheduleNextBotTurnIfNeeded();
+}
+
+function scheduleNextBotTurnIfNeeded() {
+  clearBotTimer();
+  const state = appState.state;
+  if (!state) return;
+  if (state.phase === GamePhase.ROUND_END || state.phase === GamePhase.GAME_END) {
+    return;
+  }
+
+  const active = state.currentPlayer;
+  const bot = appState.bots[active];
+  if (!bot) return;
+
+  appState.botTimer = window.setTimeout(() => {
+    appState.botTimer = null;
+    if (!appState.state) return;
+    if (
+      appState.state.phase === GamePhase.ROUND_END ||
+      appState.state.phase === GamePhase.GAME_END
+    ) {
+      return;
+    }
+    const current = appState.state.currentPlayer;
+    const currentBot = appState.bots[current];
+    if (!currentBot) return;
+
+    const obs = buildObservation(appState.state, current);
+    const chosen = currentBot.chooseAction(obs, obs.legalActions);
+    dispatchAction(chosen);
+  }, appState.botSpeedMs);
+}
+
+/**
+ * Erzeugt ein Kartenelement für offene, verdeckte oder abgebaute Slots.
+ * @param {Readonly<ObservedSlot>} slot
+ * @param {boolean} showCorner
+ * @returns {HTMLDivElement}
+ */
+function createCardVisual(slot, showCorner) {
+  const div = document.createElement("div");
+  div.className = "card";
+  if (slot.status === "cleared") {
+    div.classList.add("card-cleared");
+    div.textContent = "·";
+  } else if (slot.status === "hidden") {
+    div.classList.add("card-back");
+    const mark = document.createElement("span");
+    mark.className = "card-back-mark";
+    mark.textContent = "SKYJO";
+    div.appendChild(mark);
+  } else {
+    const val = slot.value ?? 0;
+    div.classList.add(getCardColorClass(val));
+    div.textContent = String(val);
+    if (showCorner) {
+      const corner = document.createElement("span");
+      corner.className = "card-corner";
+      corner.textContent = String(val);
+      div.appendChild(corner);
+    }
+  }
+  return div;
+}
+
+/**
+ * Aktualisiert ein Karten-Visual (für Ablage- und Nachzieh-Kartenanzeige).
+ * @param {HTMLElement} target
+ * @param {number | null} value
+ */
+function updateFaceCardElement(target, value) {
+  target.className = "card pile-card";
+  target.replaceChildren();
+  if (value === null) {
+    target.classList.add("card-cleared");
+    target.textContent = "–";
+    return;
+  }
+  target.classList.add(getCardColorClass(value));
+  target.textContent = String(value);
+  const corner = document.createElement("span");
+  corner.className = "card-corner";
+  corner.textContent = String(value);
+  target.appendChild(corner);
+}
+
+/** @param {Readonly<PlayerObservation>} obs */
+function getPhaseLabel(obs) {
+  switch (obs.phase) {
+    case GamePhase.INITIAL_REVEAL:
+      return "2 Karten aufdecken";
+    case GamePhase.PLAYING:
+      return "Spiel läuft";
+    case GamePhase.FINAL_TURNS:
+      return "Letzte Runde!";
+    case GamePhase.ROUND_END:
+      return "Rundenende";
+    case GamePhase.GAME_END:
+      return "Spielende";
+    default:
+      return obs.phase;
+  }
+}
+
+/** @param {Readonly<PlayerObservation>} obs */
+function getPromptText(obs) {
+  const activeName = appState.seats[obs.currentPlayer]?.name ?? `Spieler ${obs.currentPlayer + 1}`;
+  if (obs.phase === GamePhase.ROUND_END) return "Runde beendet — schau dir die Auswertung an.";
+  if (obs.phase === GamePhase.GAME_END) return "Spiel beendet!";
+
+  if (!obs.isMyTurn || !isHumanPlayer(obs.currentPlayer)) {
+    return `${activeName} ist am Zug…`;
+  }
+
+  if (obs.phase === GamePhase.INITIAL_REVEAL) {
+    const remaining = Math.max(0, 2 - obs.players[obs.viewerId].revealedCount);
+    return `Decke noch ${remaining} eigene ${remaining === 1 ? "Karte" : "Karten"} auf.`;
+  }
+
+  if (obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE) {
+    return "Wähle: Nachziehstapel ziehen oder Ablagekarte direkt auf eine deiner Karten tauschen.";
+  }
+
+  if (obs.turnSubPhase === TurnSubPhase.RESOLVE_DRAWN) {
+    const val = obs.pendingDrawnCard;
+    if (appState.resolveMode === "discard") {
+      return `Gezogene ${val} abwerfen: Klicke eine verdeckte Karte zum Aufdecken.`;
+    }
+    return `Gezogene ${val} tauschen: Klicke eine deiner Karten (oder wähle „Abwerfen & Aufdecken“).`;
+  }
+
+  return "";
+}
+
+/** @param {Readonly<PlayerObservation>} obs */
+function renderOpponents(obs) {
+  dom.opponentsArea.replaceChildren();
+  for (const player of obs.players) {
+    if (player.playerId === obs.viewerId) continue;
+
+    const seat = appState.seats[player.playerId];
+    const card = document.createElement("article");
+    card.className = "opponent-card";
+    if (
+      player.playerId === obs.currentPlayer &&
+      obs.phase !== GamePhase.ROUND_END &&
+      obs.phase !== GamePhase.GAME_END
+    ) {
+      card.classList.add("is-active");
+    }
+
+    const head = document.createElement("div");
+    head.className = "opponent-head";
+    const nameEl = document.createElement("span");
+    nameEl.className = "opponent-name";
+    nameEl.textContent = seat?.name ?? `Spieler ${player.playerId + 1}`;
+    head.appendChild(nameEl);
+
+    if (obs.finisherIndex === player.playerId) {
+      const fin = document.createElement("span");
+      fin.className = "badge badge-danger";
+      fin.textContent = "Beender";
+      head.appendChild(fin);
+    } else if (seat && seat.controller !== "human") {
+      const botTag = document.createElement("span");
+      botTag.className = "badge";
+      botTag.textContent = getControllerLabel(seat.controller).replace("Bot: ", "");
+      head.appendChild(botTag);
+    }
+
+    const stats = document.createElement("div");
+    stats.className = "opponent-stats";
+    const sTotal = createEl("span", "", "Gesamt: ");
+    sTotal.appendChild(createEl("strong", "", String(player.totalScore)));
+    const sVis = createEl("span", "", "Offen: ");
+    sVis.appendChild(createEl("strong", "", String(player.visibleSum)));
+    const sHid = createEl("span", "", "Verdeckt: ");
+    sHid.appendChild(createEl("strong", "", String(player.hiddenCount)));
+    stats.append(sTotal, sVis, sHid);
+
+    const board = document.createElement("div");
+    board.className = "board board-mini";
+    player.slots.forEach((slot, pos) => {
+      const cardEl = createCardVisual(slot, false);
+      if (
+        appState.lastMove &&
+        appState.lastMove.playerId === player.playerId &&
+        appState.lastMove.position === pos
+      ) {
+        cardEl.classList.add("card-last-move", "card-anim-pop");
+      }
+      board.appendChild(cardEl);
+    });
+
+    card.append(head, stats, board);
+    dom.opponentsArea.appendChild(card);
+  }
+}
+
+/** @param {Readonly<PlayerObservation>} obs */
+function renderSelfBoard(obs) {
+  const self = obs.players[obs.viewerId];
+  const seat = appState.seats[obs.viewerId];
+  const humanTurn = obs.isMyTurn && isHumanPlayer(obs.viewerId);
+
+  dom.selfName.textContent = seat?.name ?? `Spieler ${obs.viewerId + 1}`;
+  dom.selfTotal.textContent = String(self.totalScore);
+  dom.selfVisible.textContent = String(self.visibleSum);
+  dom.selfHidden.textContent = String(self.hiddenCount);
+  dom.activePlayerArea.classList.toggle(
+    "is-active",
+    obs.isMyTurn && obs.phase !== GamePhase.ROUND_END && obs.phase !== GamePhase.GAME_END,
+  );
+
+  dom.selfBadges.replaceChildren();
+  if (obs.finisherIndex === obs.viewerId) {
+    const fin = document.createElement("span");
+    fin.className = "badge badge-danger";
+    fin.textContent = "Beender";
+    dom.selfBadges.appendChild(fin);
+  }
+  if (obs.startingPlayer === obs.viewerId && obs.phase !== GamePhase.INITIAL_REVEAL) {
+    const startBadge = document.createElement("span");
+    startBadge.className = "badge";
+    startBadge.textContent = "Start";
+    dom.selfBadges.appendChild(startBadge);
+  }
+
+  // Zuordnen, welche Position für welchen Aktionstyp legal ist
+  const revealPositions = new Set(
+    obs.legalActions
+      .filter((a) => a.type === ActionType.REVEAL_INITIAL)
+      .map((a) => a.position),
+  );
+  const swapDrawnPositions = new Set(
+    obs.legalActions
+      .filter((a) => a.type === ActionType.SWAP_DRAWN)
+      .map((a) => a.position),
+  );
+  const discardRevealPositions = new Set(
+    obs.legalActions
+      .filter((a) => a.type === ActionType.DISCARD_DRAWN_AND_REVEAL)
+      .map((a) => a.position),
+  );
+  const takeDiscardPositions = new Set(
+    obs.legalActions
+      .filter((a) => a.type === ActionType.TAKE_DISCARD)
+      .map((a) => a.position),
+  );
+
+  // Dezente Markierung für Spalten, in denen bereits 2 gleiche positive Karten offen liegen
+  /** @type {Set<number>} */
+  const positivePairPositions = new Set();
+  for (let col = 0; col < obs.boardCols; col += 1) {
+    /** @type {Map<number, number[]>} */
+    const byVal = new Map();
+    for (let row = 0; row < obs.boardRows; row += 1) {
+      const idx = row * obs.boardCols + col;
+      const s = self.slots[idx];
+      if (s.status === "revealed" && s.value !== null && s.value > 0) {
+        const list = byVal.get(s.value) ?? [];
+        list.push(idx);
+        byVal.set(s.value, list);
+      }
+    }
+    for (const indices of byVal.values()) {
+      if (indices.length >= 2) {
+        for (const idx of indices) positivePairPositions.add(idx);
+      }
+    }
+  }
+
+  dom.selfBoard.replaceChildren();
+  self.slots.forEach((slot, pos) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "card card-slot";
+
+    if (slot.status === "cleared") {
+      btn.classList.add("card-cleared");
+      btn.textContent = "·";
+      btn.disabled = true;
+      dom.selfBoard.appendChild(btn);
+      return;
+    }
+
+    if (slot.status === "hidden") {
+      btn.classList.add("card-back");
+      const mark = document.createElement("span");
+      mark.className = "card-back-mark";
+      mark.textContent = "SKYJO";
+      btn.appendChild(mark);
+    } else {
+      const val = slot.value ?? 0;
+      btn.classList.add(getCardColorClass(val));
+      btn.textContent = String(val);
+      const corner = document.createElement("span");
+      corner.className = "card-corner";
+      corner.textContent = String(val);
+      btn.appendChild(corner);
+    }
+
+    if (positivePairPositions.has(pos)) {
+      btn.classList.add("card-pair-hint");
+    }
+    if (
+      appState.lastMove &&
+      appState.lastMove.playerId === obs.viewerId &&
+      appState.lastMove.position === pos
+    ) {
+      btn.classList.add("card-last-move", "card-anim-pop");
+    }
+
+    /** @type {import("./types.js").Action | null} */
+    let clickAction = null;
+    if (humanTurn) {
+      if (obs.phase === GamePhase.INITIAL_REVEAL && revealPositions.has(pos)) {
+        clickAction = { type: ActionType.REVEAL_INITIAL, playerId: obs.viewerId, position: pos };
+      } else if (
+        obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE &&
+        takeDiscardPositions.has(pos) &&
+        appState.resolveMode === "discard"
+      ) {
+        // Wenn der Spieler auf den Ablagestapel geklickt hat, tauscht der nächste Klick direkt!
+        clickAction = { type: ActionType.TAKE_DISCARD, playerId: obs.viewerId, position: pos };
+      } else if (obs.turnSubPhase === TurnSubPhase.RESOLVE_DRAWN) {
+        if (appState.resolveMode === "discard" && discardRevealPositions.has(pos)) {
+          clickAction = {
+            type: ActionType.DISCARD_DRAWN_AND_REVEAL,
+            playerId: obs.viewerId,
+            position: pos,
+          };
+        } else if (appState.resolveMode === "swap" && swapDrawnPositions.has(pos)) {
+          clickAction = { type: ActionType.SWAP_DRAWN, playerId: obs.viewerId, position: pos };
+        }
+      }
+    }
+
+    if (clickAction) {
+      btn.classList.add("is-selectable");
+      btn.disabled = false;
+      btn.addEventListener("click", () => dispatchAction(clickAction));
+    } else {
+      btn.disabled = true;
+      if (
+        humanTurn &&
+        obs.turnSubPhase === TurnSubPhase.RESOLVE_DRAWN &&
+        appState.resolveMode === "discard"
+      ) {
+        btn.classList.add("card-dimmed");
+      }
+    }
+
+    dom.selfBoard.appendChild(btn);
+  });
+}
+
+/** @param {Readonly<PlayerObservation>} obs */
+function renderPilesAndBanner(obs) {
+  const humanTurn = obs.isMyTurn && isHumanPlayer(obs.viewerId);
+  const canDraw =
+    humanTurn &&
+    obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE &&
+    obs.legalActions.some((a) => a.type === ActionType.DRAW_DECK);
+  const canTakeDiscard =
+    humanTurn &&
+    obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE &&
+    obs.legalActions.some((a) => a.type === ActionType.TAKE_DISCARD);
+
+  dom.drawPileCount.textContent = String(obs.drawPileCount);
+  dom.drawPileBtn.disabled = !canDraw;
+  dom.drawPileBtn.classList.toggle("is-selectable", canDraw);
+
+  updateFaceCardElement(dom.discardCardVisual, obs.topDiscardCard);
+  dom.discardPileBtn.disabled = !canTakeDiscard;
+  dom.discardPileBtn.classList.toggle(
+    "is-selectable",
+    canTakeDiscard && appState.resolveMode === "discard",
+  );
+
+  // Gezogene Karte nur anzeigen, wenn aktiv in RESOLVE_DRAWN
+  const showDrawn = obs.turnSubPhase === TurnSubPhase.RESOLVE_DRAWN && obs.pendingDrawnCard !== null;
+  dom.drawnSlot.hidden = !showDrawn;
+  if (showDrawn) {
+    updateFaceCardElement(dom.drawnCardVisual, obs.pendingDrawnCard);
+  }
+
+  // Steuerungsbuttons für RESOLVE_DRAWN
+  const showModes = humanTurn && obs.turnSubPhase === TurnSubPhase.RESOLVE_DRAWN;
+  dom.modeControls.hidden = !showModes;
+  if (showModes) {
+    const canDiscardReveal = obs.legalActions.some(
+      (a) => a.type === ActionType.DISCARD_DRAWN_AND_REVEAL,
+    );
+    dom.btnModeDiscard.disabled = !canDiscardReveal;
+    dom.btnModeSwap.classList.toggle("active", appState.resolveMode === "swap");
+    dom.btnModeDiscard.classList.toggle("active", appState.resolveMode === "discard");
+  }
+
+  const showCancelTakeDiscard =
+    humanTurn &&
+    obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE &&
+    appState.resolveMode === "discard";
+  dom.btnCancelDiscard.hidden = !showCancelTakeDiscard;
+
+  dom.promptText.textContent = showCancelTakeDiscard
+    ? `Ablagekarte (${obs.topDiscardCard}) nehmen: Wähle eine deiner Karten zum Tauschen.`
+    : getPromptText(obs);
+
+  if (appState.lastEventText) {
+    dom.lastEventText.textContent = `Letzter Zug: ${appState.lastEventText}`;
+    dom.lastEventText.hidden = false;
+  } else {
+    dom.lastEventText.hidden = true;
+  }
+}
+
+/** @param {Readonly<PlayerObservation>} obs */
+function renderResultModal(obs) {
+  if (obs.phase !== GamePhase.ROUND_END && obs.phase !== GamePhase.GAME_END) {
+    dom.modalOverlay.hidden = true;
+    return;
+  }
+
+  const isGameEnd = obs.phase === GamePhase.GAME_END;
+  const rr = obs.lastRoundResult;
+  dom.modalTitle.textContent = isGameEnd ? "Spielende!" : `Runde ${obs.roundNumber} beendet`;
+
+  if (isGameEnd) {
+    const winnerNames = obs.winners
+      .map((id) => appState.seats[id]?.name ?? `Spieler ${id + 1}`)
+      .join(" & ");
+    dom.modalSubtitle.textContent =
+      obs.winners.length > 1
+        ? `Geteilter Sieg für ${winnerNames}!`
+        : `Glückwunsch, ${winnerNames} gewinnt!`;
+  } else if (rr) {
+    const finName = appState.seats[rr.finisherIndex]?.name ?? `Spieler ${rr.finisherIndex + 1}`;
+    dom.modalSubtitle.textContent = rr.finisherDoubled
+      ? `${finName} hat beendet, aber nicht die eindeutig niedrigste Summe — Rundenpunkte verdoppelt (×2).`
+      : `${finName} hat die Runde mit der eindeutig niedrigsten Summe beendet.`;
+  }
+
+  const table = document.createElement("table");
+  table.className = "score-table";
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  headRow.append(
+    createEl("th", "", "Spieler"),
+    createEl("th", "num", "Roh"),
+    createEl("th", "num", "Runde"),
+    createEl("th", "num", "Gesamt"),
+  );
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+
+  const winnerSet = new Set(obs.winners);
+  for (let i = 0; i < obs.numPlayers; i += 1) {
+    const tr = document.createElement("tr");
+    if (isGameEnd && winnerSet.has(i)) {
+      tr.classList.add("is-winner");
+    }
+    const name = appState.seats[i]?.name ?? `Spieler ${i + 1}`;
+    const raw = rr ? rr.rawScores[i] : 0;
+    const fin = rr ? rr.finalScores[i] : 0;
+    const doubledMark = rr && rr.finisherIndex === i && rr.finisherDoubled ? " ×2" : "";
+    const total = obs.players[i].totalScore;
+    const totalTd = createEl("td", "num");
+    totalTd.appendChild(createEl("strong", "", String(total)));
+    tr.append(
+      createEl("td", "", name),
+      createEl("td", "num", String(raw)),
+      createEl("td", "num", `${fin}${doubledMark}`),
+      totalTd,
+    );
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  dom.modalContent.replaceChildren(table);
+
+  dom.modalActions.replaceChildren();
+  if (appState.mode === "mp_client") {
+    dom.modalActions.appendChild(
+      createEl(
+        "span",
+        "mp-hint",
+        isGameEnd
+          ? "Warte auf den Host für eine neue Partie…"
+          : "Warte auf den Host für die nächste Runde…",
+      ),
+    );
+  } else if (isGameEnd) {
+    const replaySeedBtn = document.createElement("button");
+    replaySeedBtn.type = "button";
+    replaySeedBtn.className = "btn btn-ghost";
+    replaySeedBtn.textContent = "Gleicher Seed nochmal";
+    replaySeedBtn.addEventListener("click", () => {
+      if (appState.mode === "mp_host") {
+        appState.mpHost?.startGame();
+      } else {
+        startGame(appState.gameSeed);
+      }
+    });
+
+    const newBtn = document.createElement("button");
+    newBtn.type = "button";
+    newBtn.className = "btn btn-primary";
+    newBtn.textContent = appState.mode === "mp_host" ? "Zur Lobby" : "Neues Spiel";
+    newBtn.addEventListener("click", () => showSetupScreen());
+
+    dom.modalActions.append(replaySeedBtn, newBtn);
+  } else {
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "btn btn-primary";
+    nextBtn.textContent = "Nächste Runde starten";
+    nextBtn.addEventListener("click", () => {
+      if (appState.mode === "mp_host") {
+        appState.mpHost?.startNextRound();
+        return;
+      }
+      if (!appState.state) return;
+      const next = startNextRound(appState.state);
+      appState.state = next.state;
+      appState.resolveMode = "swap";
+      appState.lastPrivacyPlayer = null;
+      appendEvents(next.events);
+      dom.modalOverlay.hidden = true;
+      render();
+      scheduleNextBotTurnIfNeeded();
+    });
+    dom.modalActions.appendChild(nextBtn);
+  }
+
+  dom.modalOverlay.hidden = false;
+}
+
+function renderPrivacyGuard(obs) {
+  const needsGuard =
+    appState.mode === "local" &&
+    appState.humanCount > 1 &&
+    obs.isMyTurn &&
+    isHumanPlayer(obs.viewerId) &&
+    obs.phase !== GamePhase.ROUND_END &&
+    obs.phase !== GamePhase.GAME_END &&
+    obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE;
+
+  if (!needsGuard) {
+    dom.privacyOverlay.hidden = true;
+    return;
+  }
+
+  if (appState.lastPrivacyPlayer === obs.currentPlayer) {
+    dom.privacyOverlay.hidden = true;
+    return;
+  }
+
+  const name = appState.seats[obs.viewerId]?.name ?? `Spieler ${obs.viewerId + 1}`;
+  dom.privacyTitle.textContent = `${name} ist am Zug`;
+  dom.privacySubtitle.textContent = "Gerät übergeben — erst tippen, wenn nur du zusiehst.";
+  dom.privacyOverlay.hidden = false;
+}
+
+/** @returns {Readonly<PlayerObservation> | null} */
+function getActiveObservation() {
+  if (appState.mode === "local") {
+    if (!appState.state) return null;
+    return buildObservation(appState.state, getCurrentViewerId());
+  }
+  return appState.mpObservation;
+}
+
+function render() {
+  const obs = getActiveObservation();
+  if (!obs) return;
+
+  dom.hudRound.textContent = `Runde ${obs.roundNumber}`;
+  dom.hudPhase.textContent = getPhaseLabel(obs);
+  dom.hudPhase.className =
+    obs.phase === GamePhase.FINAL_TURNS ? "badge badge-danger" : "badge badge-accent";
+  dom.hudTurn.textContent = `Am Zug: ${appState.seats[obs.currentPlayer]?.name ?? `Spieler ${obs.currentPlayer + 1}`}`;
+
+  renderOpponents(obs);
+  renderPilesAndBanner(obs);
+  renderSelfBoard(obs);
+  renderLogs();
+  renderResultModal(obs);
+  renderPrivacyGuard(obs);
+}
+
+// Event-Bindings
+dom.setupPlayerCount.addEventListener("change", renderSetupSeats);
+dom.btnStartGame.addEventListener("click", () => startGame());
+dom.btnNewGame.addEventListener("click", showSetupScreen);
+dom.tabLocal.addEventListener("click", () => switchSetupTab("local"));
+dom.tabMp.addEventListener("click", () => {
+  switchSetupTab("mp");
+  renderMpLobby();
+});
+dom.btnMpHost.addEventListener("click", hostMultiplayerRoom);
+dom.btnMpJoin.addEventListener("click", joinMultiplayerRoom);
+dom.btnMpLeave.addEventListener("click", () => {
+  disconnectMultiplayer();
+  renderMpLobby();
+});
+dom.btnMpCopy.addEventListener("click", () => {
+  const code = appState.mpLobby?.roomCode ?? "";
+  if (!code) return;
+  navigator.clipboard?.writeText(code).catch(() => {});
+  showToast(`Raumcode ${code} kopiert.`);
+});
+dom.btnMpAddEasy.addEventListener("click", () => appState.mpHost?.addBot("easy"));
+dom.btnMpAddMedium.addEventListener("click", () => appState.mpHost?.addBot("medium"));
+dom.btnMpAddHard.addEventListener("click", () => appState.mpHost?.addBot("hard"));
+dom.btnMpStart.addEventListener("click", () => {
+  try {
+    appState.mpHost?.startGame();
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : String(err));
+  }
+});
+dom.mpBotSpeed.addEventListener("change", () => {
+  appState.mpHost?.setBotSpeedMs(Number(dom.mpBotSpeed.value) || 520);
+});
+
+function updateSoundButton() {
+  const muted = sound.isMuted();
+  dom.btnToggleSound.textContent = muted ? "🔇" : "🔊";
+  dom.btnToggleSound.title = muted ? "Sound einschalten" : "Sound ausschalten";
+}
+
+dom.btnToggleSound.addEventListener("click", () => {
+  sound.toggleMute();
+  updateSoundButton();
+});
+
+dom.btnToggleLog.addEventListener("click", () => {
+  dom.logPanel.hidden = !dom.logPanel.hidden;
+});
+dom.btnCloseLog.addEventListener("click", () => {
+  dom.logPanel.hidden = true;
+});
+
+dom.drawPileBtn.addEventListener("click", () => {
+  const obs = getActiveObservation();
+  if (!obs) return;
+  appState.resolveMode = "swap";
+  dispatchAction({ type: ActionType.DRAW_DECK, playerId: obs.viewerId });
+});
+
+dom.discardPileBtn.addEventListener("click", () => {
+  const obs = getActiveObservation();
+  if (!obs || obs.turnSubPhase !== TurnSubPhase.CHOOSE_SOURCE) return;
+  appState.resolveMode = appState.resolveMode === "discard" ? "swap" : "discard";
+  render();
+});
+
+dom.btnCancelDiscard.addEventListener("click", () => {
+  appState.resolveMode = "swap";
+  render();
+});
+
+dom.btnModeSwap.addEventListener("click", () => {
+  appState.resolveMode = "swap";
+  render();
+});
+
+dom.btnModeDiscard.addEventListener("click", () => {
+  appState.resolveMode = "discard";
+  render();
+});
+
+dom.btnPrivacyReady.addEventListener("click", () => {
+  if (!appState.state) return;
+  appState.lastPrivacyPlayer = getCurrentViewerId();
+  dom.privacyOverlay.hidden = true;
+});
+
+window.addEventListener("keydown", (event) => {
+  const target = event.target;
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLSelectElement ||
+    target instanceof HTMLTextAreaElement
+  ) {
+    return;
+  }
+  if (dom.gameScreen.hidden || !dom.privacyOverlay.hidden || !dom.modalOverlay.hidden) {
+    return;
+  }
+
+  const key = event.key.toLowerCase();
+  if (key === "escape") {
+    if (!dom.logPanel.hidden) {
+      dom.logPanel.hidden = true;
+      return;
+    }
+    if (appState.resolveMode === "discard") {
+      appState.resolveMode = "swap";
+      render();
+    }
+    return;
+  }
+
+  const obs = getActiveObservation();
+  if (!obs || !obs.isMyTurn || !isHumanPlayer(obs.viewerId)) return;
+
+  if (key === "d" && !dom.drawPileBtn.disabled) {
+    dom.drawPileBtn.click();
+  } else if (key === "a" && !dom.discardPileBtn.disabled) {
+    dom.discardPileBtn.click();
+  } else if (key === "t" && obs.turnSubPhase === TurnSubPhase.RESOLVE_DRAWN) {
+    appState.resolveMode = "swap";
+    render();
+  } else if (
+    key === "w" &&
+    obs.turnSubPhase === TurnSubPhase.RESOLVE_DRAWN &&
+    !dom.btnModeDiscard.disabled
+  ) {
+    appState.resolveMode = "discard";
+    render();
+  }
+});
+
+window.addEventListener("beforeunload", () => {
+  disconnectMultiplayer();
+});
+
+// Initialisierung
+updateSoundButton();
+renderSetupSeats();
+renderMpLobby();
+}
+
+if (typeof document !== "undefined") {
+  initBrowserApp();
+}
