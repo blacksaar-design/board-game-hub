@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Skyjo — Blacksaar Design Board Game Hub</title>
   <link rel="stylesheet" href="./css/styles.css" />
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
 </head>
 <body>
   <div id="app" class="app">
@@ -126,7 +127,7 @@
             </div>
 
             <div class="setup-rules-note">
-              <strong>Transport:</strong> Aktuell über <code>BroadcastChannel</code> (mehrere Browser-Tabs derselben Adresse — sofort lokal testbar, kein Server nötig). Die Host-/Client-Logik in <code>SocketBridge.js</code> ist bereits für spätere P2P-/WebSocket-Adapter vorbereitet.
+              <strong>Online-Multiplayer (P2P):</strong> Spiele geräteübergreifend über das Internet — einfach Raum erstellen und den Raumcode mit Freunden teilen. Läuft ohne eigenen Spieleserver direkt per PeerJS (WebRTC).
             </div>
           </div>
 

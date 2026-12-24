@@ -9,9 +9,9 @@ import { createBot } from "./bots/registry.js";
 import { applyAction, createGame, startNextRound } from "./engine/engine.js";
 import { createClientController, createHostController } from "./network/HostLogic.js";
 import {
-  createBroadcastChannelBridge,
+  createPeerJsBridge,
   generateRoomCode,
-  isBroadcastChannelSupported,
+  isPeerJsSupported,
   normalizeRoomCode,
 } from "./network/SocketBridge.js";
 import { buildObservation } from "./observations/builder.js";
@@ -474,7 +474,10 @@ function isHumanPlayer(playerId) {
   return appState.seats[playerId]?.controller === "human";
 }
 
+let mpConnectAttempt = 0;
+
 function disconnectMultiplayer() {
+  mpConnectAttempt += 1;
   if (appState.mpHost) {
     appState.mpHost.close();
     appState.mpHost = null;
@@ -584,47 +587,90 @@ function syncSeatsFromLobby(lobby) {
   }
 }
 
-function hostMultiplayerRoom() {
-  if (!isBroadcastChannelSupported()) {
-    showToast("Dein Browser unterstützt BroadcastChannel nicht.");
+async function hostMultiplayerRoom() {
+  if (!isPeerJsSupported()) {
+    showToast("PeerJS konnte nicht geladen werden. Bitte prüfe deine Internetverbindung.");
     return;
   }
   disconnectMultiplayer();
-  const roomCode = generateRoomCode();
-  const bridge = createBroadcastChannelBridge({ roomCode, isHost: true });
+  const attempt = mpConnectAttempt;
   const hostName = dom.mpName.value.trim() || "Host";
   const botSpeedMs = Number(dom.mpBotSpeed.value) || 520;
+  const originalLabel = dom.btnMpHost.textContent;
+  dom.btnMpHost.disabled = true;
+  dom.btnMpJoin.disabled = true;
+  dom.btnMpHost.textContent = "Erstelle Raum…";
 
-  appState.mode = "mp_host";
-  appState.logs = [];
-  appState.lastMove = null;
-  appState.lastEventText = "";
-  appState.mpMyPlayerId = 0;
-  appState.mpHost = createHostController({
-    bridge,
-    hostName,
-    botSpeedMs,
-    onLobbyChange: (snapshot) => syncSeatsFromLobby(snapshot),
-    onEvents: (events) => {
-      appendEvents(events);
-      renderLogs();
-    },
-    onHostObservation: (obs) => {
-      if (obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE) {
-        appState.resolveMode = "swap";
+  try {
+    /** @type {import("./network/SocketBridge.js").SocketBridge | null} */
+    let bridge = null;
+    let roomCode = "";
+    let lastError = null;
+
+    for (let tries = 0; tries < 3; tries += 1) {
+      roomCode = generateRoomCode();
+      try {
+        bridge = await createPeerJsBridge({
+          roomCode,
+          isHost: true,
+          onError: (msg) => showToast(msg),
+        });
+        break;
+      } catch (err) {
+        lastError = err;
+        if (/** @type {any} */ (err)?.code !== "unavailable-id") {
+          throw err;
+        }
       }
-      appState.mpObservation = obs;
-      render();
-    },
-  });
+    }
 
-  syncSeatsFromLobby(appState.mpHost.getLobbySnapshot());
-  showToast(`Raum ${roomCode} erstellt — teile den Code mit einem zweiten Tab.`);
+    if (!bridge) {
+      throw lastError ?? new Error("Raum konnte nicht erstellt werden.");
+    }
+    if (attempt !== mpConnectAttempt) {
+      bridge.close();
+      return;
+    }
+
+    appState.mode = "mp_host";
+    appState.logs = [];
+    appState.lastMove = null;
+    appState.lastEventText = "";
+    appState.mpMyPlayerId = 0;
+    appState.mpHost = createHostController({
+      bridge,
+      hostName,
+      botSpeedMs,
+      onLobbyChange: (snapshot) => syncSeatsFromLobby(snapshot),
+      onEvents: (events) => {
+        appendEvents(events);
+        renderLogs();
+      },
+      onHostObservation: (obs) => {
+        if (obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE) {
+          appState.resolveMode = "swap";
+        }
+        appState.mpObservation = obs;
+        render();
+      },
+    });
+
+    syncSeatsFromLobby(appState.mpHost.getLobbySnapshot());
+    showToast(`Online-Raum ${roomCode} erstellt — teile den Code mit Freunden.`);
+  } catch (err) {
+    if (attempt === mpConnectAttempt) {
+      showToast(err instanceof Error ? err.message : String(err));
+    }
+  } finally {
+    dom.btnMpHost.disabled = false;
+    dom.btnMpJoin.disabled = false;
+    dom.btnMpHost.textContent = originalLabel;
+  }
 }
 
-function joinMultiplayerRoom() {
-  if (!isBroadcastChannelSupported()) {
-    showToast("Dein Browser unterstützt BroadcastChannel nicht.");
+async function joinMultiplayerRoom() {
+  if (!isPeerJsSupported()) {
+    showToast("PeerJS konnte nicht geladen werden. Bitte prüfe deine Internetverbindung.");
     return;
   }
   const roomCode = normalizeRoomCode(dom.mpRoomInput.value);
@@ -633,49 +679,82 @@ function joinMultiplayerRoom() {
     return;
   }
   disconnectMultiplayer();
-  const bridge = createBroadcastChannelBridge({ roomCode, isHost: false });
+  const attempt = mpConnectAttempt;
   const playerName = dom.mpName.value.trim() || "Gast";
+  const originalLabel = dom.btnMpJoin.textContent;
+  dom.btnMpHost.disabled = true;
+  dom.btnMpJoin.disabled = true;
+  dom.btnMpJoin.textContent = "Verbinde…";
 
-  appState.mode = "mp_client";
-  appState.logs = [];
-  appState.lastMove = null;
-  appState.lastEventText = "";
-  appState.mpClient = createClientController({
-    bridge,
-    playerName,
-    onJoined: (playerId, lobby) => {
-      appState.mpMyPlayerId = playerId;
-      syncSeatsFromLobby(lobby);
-      showToast(`Raum ${lobby.roomCode} beigetreten.`);
-    },
-    onJoinRejected: (message) => {
-      showToast(message);
-      disconnectMultiplayer();
-      renderMpLobby();
-    },
-    onLobbyChange: (lobby) => syncSeatsFromLobby(lobby),
-    onEvents: (events) => {
-      appendEvents(events);
-      renderLogs();
-    },
-    onObservation: (obs) => {
-      if (obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE) {
-        appState.resolveMode = "swap";
-      }
-      appState.mpObservation = obs;
-      render();
-    },
-    onActionRejected: (message) => showToast(message),
-    onHostClosed: (message) => {
-      showToast(message);
-      disconnectMultiplayer();
-      showSetupScreen();
-      switchSetupTab("mp");
-      renderMpLobby();
-    },
-  });
+  try {
+    const bridge = await createPeerJsBridge({
+      roomCode,
+      isHost: false,
+      onError: (msg) => showToast(msg),
+      onDisconnect: (msg) => {
+        if (appState.mode !== "mp_client") return;
+        showToast(msg);
+        disconnectMultiplayer();
+        showSetupScreen();
+        switchSetupTab("mp");
+        renderMpLobby();
+      },
+    });
 
-  appState.mpClient.join();
+    if (attempt !== mpConnectAttempt) {
+      bridge.close();
+      return;
+    }
+
+    appState.mode = "mp_client";
+    appState.logs = [];
+    appState.lastMove = null;
+    appState.lastEventText = "";
+    appState.mpClient = createClientController({
+      bridge,
+      playerName,
+      onJoined: (playerId, lobby) => {
+        appState.mpMyPlayerId = playerId;
+        syncSeatsFromLobby(lobby);
+        showToast(`Raum ${lobby.roomCode} beigetreten.`);
+      },
+      onJoinRejected: (message) => {
+        showToast(message);
+        disconnectMultiplayer();
+        renderMpLobby();
+      },
+      onLobbyChange: (lobby) => syncSeatsFromLobby(lobby),
+      onEvents: (events) => {
+        appendEvents(events);
+        renderLogs();
+      },
+      onObservation: (obs) => {
+        if (obs.turnSubPhase === TurnSubPhase.CHOOSE_SOURCE) {
+          appState.resolveMode = "swap";
+        }
+        appState.mpObservation = obs;
+        render();
+      },
+      onActionRejected: (message) => showToast(message),
+      onHostClosed: (message) => {
+        showToast(message);
+        disconnectMultiplayer();
+        showSetupScreen();
+        switchSetupTab("mp");
+        renderMpLobby();
+      },
+    });
+
+    appState.mpClient.join();
+  } catch (err) {
+    if (attempt === mpConnectAttempt) {
+      showToast(err instanceof Error ? err.message : String(err));
+    }
+  } finally {
+    dom.btnMpHost.disabled = false;
+    dom.btnMpJoin.disabled = false;
+    dom.btnMpJoin.textContent = originalLabel;
+  }
 }
 
 /**
