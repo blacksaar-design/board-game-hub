@@ -586,35 +586,96 @@ function flyGhost(ghost, fromRect, toRect, durationMs, onDone) {
 }
 
 /**
+ * Liefert die passende Leuchtfarbe für den Aufdeck-Effekt je nach Kartenwert.
+ * @param {number} value
+ * @returns {string}
+ */
+function getRevealBurstColor(value) {
+  if (value < 0) return "#7c8cff";
+  if (value === 0) return "#38bdf8";
+  if (value <= 4) return "#4ade80";
+  if (value <= 8) return "#facc15";
+  return "#fb7185";
+}
+
+/**
+ * Zeigt einen dezenten Farb-Lichtring und feine Funken beim Aufdecken.
+ * @param {{ left: number, top: number, width: number, height: number }} rect
+ * @param {number} value
+ * @param {boolean} isMini
+ */
+function spawnRevealBurst(rect, value, isMini) {
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const color = getRevealBurstColor(value);
+  const ringSize = Math.max(rect.width, rect.height) * (isMini ? 1.15 : 0.92);
+
+  const ring = document.createElement("div");
+  ring.className = "anim-reveal-ring";
+  ring.style.left = `${cx}px`;
+  ring.style.top = `${cy}px`;
+  ring.style.width = `${ringSize}px`;
+  ring.style.height = `${ringSize}px`;
+  ring.style.setProperty("--burst-color", color);
+  dom.animLayer.appendChild(ring);
+  appState.animTimers.push(window.setTimeout(() => ring.remove(), 620));
+
+  const sparkCount = value <= 0 ? 10 : value >= 9 ? 6 : 7;
+  const radiusBase = Math.max(rect.width, rect.height) * (isMini ? 0.72 : 0.68);
+  for (let i = 0; i < sparkCount; i += 1) {
+    const angle = (Math.PI * 2 * i) / sparkCount + (i % 2 === 0 ? 0.14 : -0.14);
+    const dist = radiusBase * (0.9 + (i % 3) * 0.18);
+    const spark = document.createElement("div");
+    spark.className = "anim-reveal-spark";
+    spark.style.left = `${cx}px`;
+    spark.style.top = `${cy}px`;
+    spark.style.setProperty("--burst-color", color);
+    spark.style.setProperty("--sx", `${Math.cos(angle) * dist}px`);
+    spark.style.setProperty("--sy", `${Math.sin(angle) * dist}px`);
+    dom.animLayer.appendChild(spark);
+    appState.animTimers.push(window.setTimeout(() => spark.remove(), 640));
+  }
+}
+
+/**
  * Zeigt ein kleines Label über einer gerade aufgedeckten Karte.
  * @param {{ left: number, top: number, width: number, height: number }} rect
  * @param {string} text
+ * @param {string} [burstColor]
  */
-function showRevealTag(rect, text) {
+function showRevealTag(rect, text, burstColor) {
   const tag = document.createElement("div");
   tag.className = "anim-reveal-tag";
   tag.textContent = text;
+  if (burstColor) {
+    tag.style.setProperty("--burst-color", burstColor);
+  }
   tag.style.left = `${rect.left + rect.width / 2}px`;
-  tag.style.top = `${Math.max(10, rect.top - 26)}px`;
+  tag.style.top = `${Math.max(10, rect.top - 30)}px`;
   dom.animLayer.appendChild(tag);
-  const tid = window.setTimeout(() => tag.remove(), 920);
+  const tid = window.setTimeout(() => tag.remove(), 960);
   appState.animTimers.push(tid);
 }
 
 /**
- * Erstellt eine echte 3D-Wendekarte (Rückseite -> Vorderseite) über einem Slot.
+ * Erstellt eine echte 3D-Wendekarte mit Bodenschatten, Glanz-Sweep & Farb-Glow.
  * @param {{ left: number, top: number, width: number, height: number }} rect
  * @param {number} revealedValue
  * @param {boolean} isMini
- * @returns {{ scene: HTMLDivElement, inner: HTMLDivElement, front: HTMLDivElement, back: HTMLDivElement }}
+ * @returns {{ scene: HTMLDivElement, inner: HTMLDivElement, shadow: HTMLDivElement, burstColor: string }}
  */
 function createFlipOverlay(rect, revealedValue, isMini) {
+  const burstColor = getRevealBurstColor(revealedValue);
   const scene = document.createElement("div");
   scene.className = "anim-flip-scene";
   scene.style.left = `${rect.left}px`;
   scene.style.top = `${rect.top}px`;
   scene.style.width = `${rect.width}px`;
   scene.style.height = `${rect.height}px`;
+  scene.style.setProperty("--burst-color", burstColor);
+
+  const shadow = document.createElement("div");
+  shadow.className = "anim-flip-shadow";
 
   const inner = document.createElement("div");
   inner.className = "anim-flip-card";
@@ -632,8 +693,78 @@ function createFlipOverlay(rect, revealedValue, isMini) {
   populateFaceCard(back, revealedValue, !isMini);
 
   inner.append(front, back);
-  scene.appendChild(inner);
-  return { scene, inner, front, back };
+  scene.append(shadow, inner);
+  return { scene, inner, shadow, burstColor };
+}
+
+/**
+ * Spielt die verfeinerte 3D-Aufdeck-Choreografie (Anheben, Drehen, Glanz, Funken, Halten).
+ * @param {{ left: number, top: number, width: number, height: number }} targetRect
+ * @param {number} value
+ * @param {boolean} isMini
+ * @param {{ durationMs: number, holdScale: number, settleDown?: boolean, token: number }} opts
+ * @returns {HTMLDivElement}
+ */
+function runFancyRevealFlip(targetRect, value, isMini, opts) {
+  const { scene, inner, shadow, burstColor } = createFlipOverlay(targetRect, value, isMini);
+  dom.animLayer.appendChild(scene);
+
+  const peakScale = isMini ? Math.max(opts.holdScale, 1.52) : opts.holdScale + 0.08;
+  const holdScale = opts.settleDown ? 1 : (isMini ? Math.max(opts.holdScale, 1.42) : opts.holdScale);
+  const peakLift = isMini ? -14 : -18;
+  const holdLift = opts.settleDown ? 0 : (isMini ? -10 : -12);
+
+  if (typeof inner.animate === "function") {
+    inner.animate(
+      [
+        { transform: "translate3d(0, 0, 0) rotateY(0deg) rotateZ(0deg) scale(1)" },
+        {
+          transform: `translate3d(0, ${peakLift * 0.55}px, 0) rotateY(22deg) rotateZ(-4deg) scale(${(1 + peakScale) * 0.5})`,
+          offset: 0.16,
+        },
+        {
+          transform: `translate3d(0, ${peakLift}px, 0) rotateY(188deg) rotateZ(3deg) scale(${peakScale})`,
+          offset: 0.52,
+        },
+        {
+          transform: `translate3d(0, ${holdLift - 2}px, 0) rotateY(176deg) rotateZ(-1deg) scale(${holdScale + 0.03})`,
+          offset: 0.72,
+        },
+        {
+          transform: `translate3d(0, ${holdLift}px, 0) rotateY(180deg) rotateZ(0deg) scale(${holdScale})`,
+        },
+      ],
+      { duration: opts.durationMs, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
+    );
+
+    shadow.animate(
+      [
+        { transform: "translateY(4px) scale(0.94)", opacity: 0.36 },
+        { transform: `translateY(${isMini ? 16 : 24}px) scale(${peakScale * 0.92})`, opacity: 0.52, offset: 0.52 },
+        {
+          transform: opts.settleDown
+            ? "translateY(4px) scale(0.94)"
+            : `translateY(${isMini ? 12 : 18}px) scale(${holdScale * 0.95})`,
+          opacity: opts.settleDown ? 0.2 : 0.44,
+        },
+      ],
+      { duration: opts.durationMs, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
+    );
+  } else {
+    inner.style.transform = `translate3d(0, ${holdLift}px, 0) rotateY(180deg) scale(${holdScale})`;
+  }
+
+  // Glanz-Sweep & Farb-Funken genau dann auslösen, wenn die Vorderseite sichtbar wird
+  const gleamDelay = Math.round(opts.durationMs * 0.42);
+  appState.animTimers.push(
+    window.setTimeout(() => {
+      if (appState.animToken !== opts.token) return;
+      scene.classList.add("is-gleaming");
+      spawnRevealBurst(targetRect, value, isMini);
+    }, gleamDelay),
+  );
+
+  return scene;
 }
 
 /**
@@ -657,10 +788,13 @@ function playEventAnimations(events, beforeRects, obs, beforeDiscardValue) {
   const discardRevealEvent = events.find(
     (e) => e.type === EventType.DRAWN_DISCARDED_AND_REVEALED,
   );
+  const initialRevealEvent = events.find(
+    (e) => e.type === EventType.INITIAL_CARD_REVEALED,
+  );
   const deckDrawEvent = events.find((e) => e.type === EventType.DECK_DRAWN);
   const clearEvent = events.find((e) => e.type === EventType.COLUMN_CLEARED);
 
-  if (!swapEvent && !discardRevealEvent && !deckDrawEvent) return;
+  if (!swapEvent && !discardRevealEvent && !initialRevealEvent && !deckDrawEvent) return;
 
   clearAnimations();
   const token = appState.animToken;
@@ -764,25 +898,16 @@ function playEventAnimations(events, beforeRects, obs, beforeDiscardValue) {
     if (wasHidden) {
       // Solange die alte Karte umgedreht & gezeigt wird, bleibt der neue Slot verborgen
       targetEl.classList.add("is-anim-hidden");
-      const { scene, inner } = createFlipOverlay(targetRect, replacedValue, isMini);
-      dom.animLayer.appendChild(scene);
-      showRevealTag(targetRect, `Aufgedeckt: ${replacedValue}`);
+      const scene = runFancyRevealFlip(targetRect, replacedValue, isMini, {
+        durationMs: 700,
+        holdScale: 1.15,
+        settleDown: false,
+        token,
+      });
+      showRevealTag(targetRect, `Aufgedeckt: ${replacedValue}`, getRevealBurstColor(replacedValue));
 
-      if (typeof inner.animate === "function") {
-        inner.animate(
-          [
-            { transform: "rotateY(0deg) scale(1)" },
-            { transform: "rotateY(180deg) scale(1.16)", offset: 0.45 },
-            { transform: "rotateY(180deg) scale(1.12)" },
-          ],
-          { duration: 640, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
-        );
-      } else {
-        inner.style.transform = "rotateY(180deg) scale(1.12)";
-      }
-
-      appState.animHoldUntil = Date.now() + 1220;
-      after(740, () => {
+      appState.animHoldUntil = Date.now() + 1320;
+      after(820, () => {
         scene.remove();
         launchPlaceAndDiscard();
       });
@@ -827,23 +952,16 @@ function playEventAnimations(events, beforeRects, obs, beforeDiscardValue) {
 
     if (targetEl && targetRect) {
       targetEl.classList.add("is-anim-hidden");
-      const { scene, inner } = createFlipOverlay(targetRect, revealedValue, isMini);
-      dom.animLayer.appendChild(scene);
-      showRevealTag(targetRect, `Aufgedeckt: ${revealedValue}`);
+      const scene = runFancyRevealFlip(targetRect, revealedValue, isMini, {
+        durationMs: 620,
+        holdScale: 1.12,
+        settleDown: true,
+        token,
+      });
+      showRevealTag(targetRect, `Aufgedeckt: ${revealedValue}`, getRevealBurstColor(revealedValue));
 
-      if (typeof inner.animate === "function") {
-        inner.animate(
-          [
-            { transform: "rotateY(0deg) scale(1)" },
-            { transform: "rotateY(180deg) scale(1.14)", offset: 0.6 },
-            { transform: "rotateY(180deg) scale(1)" },
-          ],
-          { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
-        );
-      }
-
-      appState.animHoldUntil = Date.now() + 660;
-      after(560, () => {
+      appState.animHoldUntil = Date.now() + 740;
+      after(640, () => {
         scene.remove();
         targetEl.classList.remove("is-anim-hidden");
         if (clearEvent) {
@@ -856,6 +974,32 @@ function playEventAnimations(events, beforeRects, obs, beforeDiscardValue) {
         }
       });
     }
+    return;
+  }
+
+  // 4) Startkarten aufdecken (echter 3D-Flip mit Glanz & feinen Funken)
+  if (initialRevealEvent) {
+    const p = initialRevealEvent.payload;
+    const playerId = /** @type {number} */ (p.playerId);
+    const pos = /** @type {number} */ (p.position);
+    const revealedValue = /** @type {number} */ (p.value);
+    const isMini = playerId !== viewerId;
+    const targetEl = getSlotElement(playerId, pos);
+    const targetRect = rectOf(targetEl);
+    if (!targetEl || !targetRect) return;
+
+    targetEl.classList.add("is-anim-hidden");
+    const scene = runFancyRevealFlip(targetRect, revealedValue, isMini, {
+      durationMs: 520,
+      holdScale: 1.09,
+      settleDown: true,
+      token,
+    });
+    appState.animHoldUntil = Date.now() + 560;
+    after(540, () => {
+      scene.remove();
+      targetEl.classList.remove("is-anim-hidden");
+    });
   }
 }
 

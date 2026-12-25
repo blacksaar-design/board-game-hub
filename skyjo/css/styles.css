@@ -1226,22 +1226,64 @@ button.card-slot.is-selectable:hover {
   }
 }
 
+@keyframes reveal-sheen-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(180%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes reveal-ring-burst {
+  0% {
+    transform: translate(-50%, -50%) scale(0.55);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.75);
+    opacity: 0;
+  }
+}
+
+@keyframes reveal-spark-float {
+  0% {
+    transform: translate(-50%, -50%) translate(0, 0) scale(0.4);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) translate(var(--sx), var(--sy)) scale(1.05);
+    opacity: 0;
+  }
+}
+
 @keyframes reveal-tag-pop {
   0% {
     opacity: 0;
-    transform: translate(-50%, 6px) scale(0.85);
+    transform: translate(-50%, 8px) scale(0.82);
   }
-  18% {
+  20% {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1.04);
+    transform: translate(-50%, -1px) scale(1.06);
   }
-  82% {
+  32% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  80% {
     opacity: 1;
     transform: translate(-50%, -2px) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -10px) scale(0.92);
+    transform: translate(-50%, -11px) scale(0.92);
   }
 }
 
@@ -1304,8 +1346,18 @@ button.card-slot.is-selectable:hover {
 .anim-flip-scene {
   position: fixed;
   pointer-events: none;
-  perspective: 900px;
+  perspective: 1100px;
   z-index: 64;
+}
+
+.anim-flip-shadow {
+  position: absolute;
+  inset: 6% 4% 2%;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.5);
+  filter: blur(8px);
+  transform: translateY(4px) scale(0.94);
+  pointer-events: none;
 }
 
 .anim-flip-card {
@@ -1324,6 +1376,7 @@ button.card-slot.is-selectable:hover {
   margin: 0;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  overflow: hidden;
 }
 
 .anim-flip-face.is-front {
@@ -1332,6 +1385,58 @@ button.card-slot.is-selectable:hover {
 
 .anim-flip-face.is-back {
   transform: rotateY(180deg);
+}
+
+/* Glanz-Lichtstreifen beim Aufdecken */
+.anim-flip-face.is-back .card-inner::after {
+  content: "";
+  position: absolute;
+  inset: -20% -30%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 32%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(255, 255, 255, 0.08) 68%,
+    transparent 100%
+  );
+  transform: translateX(-140%) skewX(-22deg);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.anim-flip-scene.is-gleaming .anim-flip-face.is-back .card-inner::after {
+  animation: reveal-sheen-sweep 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Farbiger Lichtring & dezente Funken beim Aufdecken */
+.anim-reveal-ring {
+  position: fixed;
+  z-index: 61;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 3px solid var(--burst-color, var(--accent-strong));
+  box-shadow: 0 0 22px var(--burst-color, var(--accent-strong)), inset 0 0 14px var(--burst-color, var(--accent-strong));
+  animation: reveal-ring-burst 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-reveal-spark {
+  position: fixed;
+  z-index: 65;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 10px 2px var(--burst-color, var(--accent-strong));
+  pointer-events: none;
+  animation: reveal-spark-float 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-flip-face.is-back.is-revealed-hold {
+  box-shadow:
+    0 0 0 2.5px var(--burst-color, var(--accent-strong)),
+    0 0 24px color-mix(in srgb, var(--burst-color, #facc15) 62%, transparent),
+    0 16px 32px rgba(0, 0, 0, 0.52);
 }
 
 .anim-flip-face.is-mini {
@@ -1365,16 +1470,17 @@ button.card-slot.is-selectable:hover {
   position: fixed;
   z-index: 66;
   pointer-events: none;
-  padding: 3px 10px;
+  padding: 3px 11px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.94);
-  border: 1.5px solid var(--accent-strong);
-  color: var(--accent-strong);
+  background: rgba(11, 18, 30, 0.94);
+  border: 1.5px solid var(--burst-color, var(--accent-strong));
+  color: #ffffff;
   font-size: 0.78rem;
   font-weight: 800;
+  letter-spacing: 0.01em;
   white-space: nowrap;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
-  animation: reveal-tag-pop 0.88s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), 0 0 12px color-mix(in srgb, var(--burst-color, #facc15) 40%, transparent);
+  animation: reveal-tag-pop 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .pile-drawn:not([hidden]) .pile-card {
@@ -1480,6 +1586,9 @@ kbd {
   .card-anim-place,
   .card-anim-clear,
   .anim-reveal-tag,
+  .anim-reveal-ring,
+  .anim-reveal-spark,
+  .anim-flip-scene.is-gleaming .anim-flip-face.is-back .card-inner::after,
   .pile-drawn:not([hidden]) .pile-card {
     animation: none;
   }
