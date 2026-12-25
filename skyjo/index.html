@@ -13,7 +13,7 @@
       <div class="topbar-brand">
         <a class="hub-link" href="../" title="Zurück zum Board Game Hub">← Hub</a>
         <h1 class="brand-title">SKYJO</h1>
-        <span class="version-tag" title="Version">v1.4</span>
+        <span class="version-tag" title="Version">v1.5</span>
       </div>
 
       <div id="hud-info" class="hud-info" hidden>
@@ -233,12 +233,22 @@
     <!-- Modal: Rundenende / Spielende -->
     <div id="modal-overlay" class="modal-overlay" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <h2 id="modal-title">Rundenende</h2>
+        <div class="modal-header">
+          <h2 id="modal-title">Rundenende</h2>
+          <button id="btn-peek-board" type="button" class="btn btn-ghost btn-sm" title="Spielfeld ansehen (Esc)">
+            Spielfeld ansehen
+          </button>
+        </div>
         <p id="modal-subtitle" class="modal-subtitle"></p>
         <div id="modal-content" class="modal-content"></div>
         <div id="modal-actions" class="modal-actions"></div>
       </div>
     </div>
+
+    <!-- Schwebender Button, um Ergebnisse nach dem Spielfeld-Blick wieder zu öffnen -->
+    <button id="btn-show-results" type="button" class="btn btn-primary results-fab" hidden>
+      Ergebnisse anzeigen
+    </button>
 
     <!-- Sichtschutz bei mehreren menschlichen Spielern am selben Gerät -->
     <div id="privacy-overlay" class="modal-overlay" hidden>

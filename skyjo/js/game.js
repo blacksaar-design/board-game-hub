@@ -80,6 +80,7 @@ const DEFAULT_NAMES = [
  *   animToken: number,
  *   lastRenderedDiscard: number | null,
  *   discardRestoreValue: number | null,
+ *   resultModalMinimized: boolean,
  * }} */
 const appState = {
   mode: "local",
@@ -110,6 +111,7 @@ const appState = {
   animToken: 0,
   lastRenderedDiscard: null,
   discardRestoreValue: null,
+  resultModalMinimized: false,
 };
 
 const sound = createSoundManager();
@@ -199,6 +201,8 @@ const dom = {
   modalSubtitle: el("modal-subtitle"),
   modalContent: el("modal-content"),
   modalActions: el("modal-actions"),
+  btnPeekBoard: el("btn-peek-board"),
+  btnShowResults: el("btn-show-results"),
   privacyOverlay: el("privacy-overlay"),
   privacyTitle: el("privacy-title"),
   privacySubtitle: el("privacy-subtitle"),
@@ -1167,6 +1171,8 @@ function syncSeatsFromLobby(lobby) {
     dom.btnToggleLog.hidden = true;
     dom.btnNewGame.hidden = true;
     dom.modalOverlay.hidden = true;
+    dom.btnShowResults.hidden = true;
+    appState.resultModalMinimized = false;
     dom.privacyOverlay.hidden = true;
     dom.setupScreen.hidden = false;
     switchSetupTab("mp");
@@ -1389,6 +1395,8 @@ function startGame(overrideSeed) {
   dom.btnToggleLog.hidden = false;
   dom.btnNewGame.hidden = false;
   dom.modalOverlay.hidden = true;
+  dom.btnShowResults.hidden = true;
+  appState.resultModalMinimized = false;
   dom.privacyOverlay.hidden = true;
 
   render();
@@ -1411,6 +1419,8 @@ function showSetupScreen() {
   dom.btnNewGame.hidden = true;
   dom.logPanel.hidden = true;
   dom.modalOverlay.hidden = true;
+  dom.btnShowResults.hidden = true;
+  appState.resultModalMinimized = false;
   dom.privacyOverlay.hidden = true;
   dom.setupScreen.hidden = false;
   switchSetupTab(wasMp ? "mp" : "local");
@@ -1977,7 +1987,9 @@ function renderPilesAndBanner(obs) {
 /** @param {Readonly<PlayerObservation>} obs */
 function renderResultModal(obs) {
   if (obs.phase !== GamePhase.ROUND_END && obs.phase !== GamePhase.GAME_END) {
+    appState.resultModalMinimized = false;
     dom.modalOverlay.hidden = true;
+    dom.btnShowResults.hidden = true;
     return;
   }
 
@@ -2092,7 +2104,8 @@ function renderResultModal(obs) {
     dom.modalActions.appendChild(nextBtn);
   }
 
-  dom.modalOverlay.hidden = false;
+  dom.modalOverlay.hidden = appState.resultModalMinimized;
+  dom.btnShowResults.hidden = !appState.resultModalMinimized;
 }
 
 function renderPrivacyGuard(obs) {
@@ -2252,6 +2265,20 @@ dom.btnPrivacyReady.addEventListener("click", () => {
   dom.privacyOverlay.hidden = true;
 });
 
+function setResultModalMinimized(minimized) {
+  appState.resultModalMinimized = minimized;
+  dom.modalOverlay.hidden = minimized;
+  dom.btnShowResults.hidden = !minimized;
+}
+
+dom.btnPeekBoard.addEventListener("click", () => setResultModalMinimized(true));
+dom.btnShowResults.addEventListener("click", () => setResultModalMinimized(false));
+dom.modalOverlay.addEventListener("click", (event) => {
+  if (event.target === dom.modalOverlay) {
+    setResultModalMinimized(true);
+  }
+});
+
 window.addEventListener("keydown", (event) => {
   const target = event.target;
   if (
@@ -2261,11 +2288,16 @@ window.addEventListener("keydown", (event) => {
   ) {
     return;
   }
+
+  const key = event.key.toLowerCase();
+  if (key === "escape" && !dom.modalOverlay.hidden) {
+    setResultModalMinimized(true);
+    return;
+  }
   if (dom.gameScreen.hidden || !dom.privacyOverlay.hidden || !dom.modalOverlay.hidden) {
     return;
   }
 
-  const key = event.key.toLowerCase();
   if (key === "escape") {
     if (!dom.logPanel.hidden) {
       dom.logPanel.hidden = true;
