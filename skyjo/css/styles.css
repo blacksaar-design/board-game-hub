@@ -1173,6 +1173,67 @@ button.card-slot.is-selectable:hover {
   }
 }
 
+@keyframes card-flip-in {
+  0% {
+    transform: perspective(700px) rotateY(-95deg) scale(1.04);
+  }
+  60% {
+    transform: perspective(700px) rotateY(10deg) scale(1.05);
+  }
+  100% {
+    transform: perspective(700px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes card-place-bounce {
+  0% {
+    transform: scale(1.09);
+    box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.7), 0 12px 26px rgba(0, 0, 0, 0.48);
+  }
+  60% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes column-clear-burst {
+  0% {
+    transform: scale(1);
+    filter: brightness(1.45);
+    box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.95), 0 0 24px rgba(250, 204, 21, 0.7);
+  }
+  50% {
+    transform: scale(1.08);
+    filter: brightness(1.7);
+    box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.8), 0 0 32px rgba(250, 204, 21, 0.55);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes reveal-tag-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.85);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.04);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, -2px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.92);
+  }
+}
+
 @keyframes drawn-enter {
   0% {
     transform: translateY(-18px) scale(0.84);
@@ -1186,6 +1247,123 @@ button.card-slot.is-selectable:hover {
 
 .card-anim-pop {
   animation: card-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-anim-flip {
+  animation: card-flip-in 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-anim-place {
+  animation: card-place-bounce 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-anim-clear {
+  animation: column-clear-burst 0.55s ease-out;
+}
+
+.is-anim-hidden {
+  visibility: hidden !important;
+}
+
+/* Fixe Animations-Ebene für 3D-Flip und Kartenflüge */
+.anim-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  overflow: hidden;
+}
+
+.anim-card-ghost {
+  position: fixed;
+  margin: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 255, 255, 0.95) inset;
+  z-index: 62;
+}
+
+.anim-card-ghost.is-revealed-hold {
+  box-shadow:
+    0 0 0 3px var(--accent-strong),
+    0 0 22px rgba(250, 204, 21, 0.55),
+    0 18px 34px rgba(0, 0, 0, 0.58);
+}
+
+.anim-flip-scene {
+  position: fixed;
+  pointer-events: none;
+  perspective: 900px;
+  z-index: 64;
+}
+
+.anim-flip-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.anim-flip-face {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.anim-flip-face.is-front {
+  transform: rotateY(0deg);
+}
+
+.anim-flip-face.is-back {
+  transform: rotateY(180deg);
+}
+
+.anim-flip-face.is-mini {
+  padding: 2px;
+  border-radius: 5px;
+}
+
+.anim-flip-face.is-mini .card-inner,
+.anim-flip-face.is-mini .card-back-inner {
+  border-radius: 3px;
+}
+
+.anim-flip-face.is-mini .card-value-svg {
+  width: 92%;
+}
+
+.anim-flip-face.is-mini .card-value-svg.is-two-char {
+  width: 98%;
+}
+
+.anim-flip-face.is-mini .card-back-mark {
+  font-size: 0;
+  padding: 0;
+  width: 10px;
+  height: 6px;
+  border-width: 1px;
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.anim-reveal-tag {
+  position: fixed;
+  z-index: 66;
+  pointer-events: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1.5px solid var(--accent-strong);
+  color: var(--accent-strong);
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+  animation: reveal-tag-pop 0.88s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .pile-drawn:not([hidden]) .pile-card {
@@ -1287,6 +1465,10 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   button.pile.is-selectable .pile-card,
   .card-anim-pop,
+  .card-anim-flip,
+  .card-anim-place,
+  .card-anim-clear,
+  .anim-reveal-tag,
   .pile-drawn:not([hidden]) .pile-card {
     animation: none;
   }

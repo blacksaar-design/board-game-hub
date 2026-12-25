@@ -71,8 +71,15 @@ const DEFAULT_NAMES = [
  *   mpLobby: import("./network/HostLogic.js").LobbySnapshot | null,
  *   mpObservation: Readonly<PlayerObservation> | null,
  *   mpMyPlayerId: number | null,
- *   lastMove: { playerId: number, position: number } | null,
+ *   lastMove: { playerId: number, position: number, kind?: "flip" | "place" | "clear" } | null,
  *   lastEventText: string,
+ *   pendingAnimBatch: GameEvent[],
+ *   lastClearedColumn: { playerId: number, column: number } | null,
+ *   animTimers: number[],
+ *   animHoldUntil: number,
+ *   animToken: number,
+ *   lastRenderedDiscard: number | null,
+ *   discardRestoreValue: number | null,
  * }} */
 const appState = {
   mode: "local",
@@ -96,6 +103,13 @@ const appState = {
   mpMyPlayerId: null,
   lastMove: null,
   lastEventText: "",
+  pendingAnimBatch: [],
+  lastClearedColumn: null,
+  animTimers: [],
+  animHoldUntil: 0,
+  animToken: 0,
+  lastRenderedDiscard: null,
+  discardRestoreValue: null,
 };
 
 const sound = createSoundManager();
@@ -189,6 +203,7 @@ const dom = {
   privacyTitle: el("privacy-title"),
   privacySubtitle: el("privacy-subtitle"),
   btnPrivacyReady: el("btn-privacy-ready"),
+  animLayer: el("anim-layer"),
   toast: el("toast"),
 };
 
@@ -376,6 +391,9 @@ function formatEvent(event) {
 
 /** @param {GameEvent[]} events */
 function appendEvents(events) {
+  appState.pendingAnimBatch = [...events];
+  appState.lastClearedColumn = null;
+
   for (const event of events) {
     const entry = formatEvent(event);
     if (entry) {
@@ -388,6 +406,7 @@ function appendEvents(events) {
         appState.lastMove = {
           playerId: /** @type {number} */ (event.payload.playerId),
           position: /** @type {number} */ (event.payload.position),
+          kind: "flip",
         };
         sound.playFlip();
         break;
@@ -399,6 +418,7 @@ function appendEvents(events) {
         appState.lastMove = {
           playerId: /** @type {number} */ (event.payload.playerId),
           position: /** @type {number} */ (event.payload.position),
+          kind: "place",
         };
         sound.playSwap();
         break;
@@ -406,10 +426,15 @@ function appendEvents(events) {
         appState.lastMove = {
           playerId: /** @type {number} */ (event.payload.playerId),
           position: /** @type {number} */ (event.payload.position),
+          kind: "flip",
         };
         sound.playFlip();
         break;
       case EventType.COLUMN_CLEARED:
+        appState.lastClearedColumn = {
+          playerId: /** @type {number} */ (event.payload.playerId),
+          column: /** @type {number} */ (event.payload.column),
+        };
         sound.playColumnClear();
         if (entry) showToast(entry.text);
         break;
@@ -425,6 +450,7 @@ function appendEvents(events) {
         break;
       case EventType.ROUND_STARTED:
         appState.lastMove = null;
+        clearAnimations();
         break;
       default:
         break;
@@ -432,6 +458,423 @@ function appendEvents(events) {
   }
   if (appState.logs.length > 80) {
     appState.logs.length = 80;
+  }
+}
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function clearAnimations() {
+  appState.animToken += 1;
+  for (const id of appState.animTimers) {
+    window.clearTimeout(id);
+  }
+  appState.animTimers = [];
+  appState.animHoldUntil = 0;
+  dom.animLayer.replaceChildren();
+  document.querySelectorAll(".is-anim-hidden").forEach((node) => {
+    node.classList.remove("is-anim-hidden");
+  });
+  if (appState.discardRestoreValue !== null) {
+    updateFaceCardElement(dom.discardCardVisual, appState.discardRestoreValue);
+    appState.discardRestoreValue = null;
+  }
+}
+
+/**
+ * Erzeugt eine kompakte Kopie eines DOMRects für Animations-Start/Zielpunkte.
+ * @param {Element | null | undefined} node
+ * @returns {{ left: number, top: number, width: number, height: number } | null}
+ */
+function rectOf(node) {
+  if (!node) return null;
+  const r = node.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return null;
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+/**
+ * Findet das DOM-Element eines Kartenslots für Spieler & Position.
+ * @param {number} playerId
+ * @param {number} position
+ * @returns {HTMLElement | null}
+ */
+function getSlotElement(playerId, position) {
+  return /** @type {HTMLElement | null} */ (
+    document.querySelector(`[data-player-id="${playerId}"][data-slot-pos="${position}"]`)
+  );
+}
+
+/**
+ * Erstellt ein schwebendes Karten-Ghost-Element mit fester Bildschirmposition.
+ * @param {{ left: number, top: number, width: number, height: number }} rect
+ * @param {number | null} value - `null` = Kartenrückseite
+ * @param {boolean} isMini
+ * @returns {HTMLDivElement}
+ */
+function createGhostCard(rect, value, isMini) {
+  const ghost = document.createElement("div");
+  ghost.className = isMini ? "card anim-card-ghost board-mini-ghost" : "card anim-card-ghost";
+  ghost.style.left = `${rect.left}px`;
+  ghost.style.top = `${rect.top}px`;
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  if (isMini) {
+    ghost.style.padding = "2px";
+    ghost.style.borderRadius = "5px";
+  }
+  if (value === null) {
+    populateCardBack(ghost);
+  } else {
+    populateFaceCard(ghost, value, !isMini);
+  }
+  return ghost;
+}
+
+/**
+ * Bewegt ein Ghost-Element per Web Animations API mit sanftem Bogen & Skalierung.
+ * @param {HTMLElement} ghost
+ * @param {{ left: number, top: number, width: number, height: number }} fromRect
+ * @param {{ left: number, top: number, width: number, height: number }} toRect
+ * @param {number} durationMs
+ * @param {() => void} [onDone]
+ */
+function flyGhost(ghost, fromRect, toRect, durationMs, onDone) {
+  const dx = toRect.left - fromRect.left;
+  const dy = toRect.top - fromRect.top;
+  const sx = toRect.width / fromRect.width;
+  const sy = toRect.height / fromRect.height;
+
+  ghost.style.transformOrigin = "top left";
+  const midX = dx * 0.5;
+  const midY = dy * 0.5 - 22;
+  const midSx = (1 + sx) * 0.5 * 1.07;
+  const midSy = (1 + sy) * 0.5 * 1.07;
+
+  const finish = () => {
+    ghost.remove();
+    onDone?.();
+  };
+
+  if (typeof ghost.animate === "function") {
+    const anim = ghost.animate(
+      [
+        { transform: "translate3d(0, 0, 0) scale(1, 1) rotate(0deg)", opacity: 1 },
+        {
+          transform: `translate3d(${midX}px, ${midY}px, 0) scale(${midSx}, ${midSy}) rotate(-3deg)`,
+          opacity: 1,
+          offset: 0.48,
+        },
+        {
+          transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy}) rotate(0deg)`,
+          opacity: 1,
+        },
+      ],
+      { duration: durationMs, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
+    );
+    anim.onfinish = finish;
+    anim.oncancel = () => ghost.remove();
+  } else {
+    const tid = window.setTimeout(finish, durationMs);
+    appState.animTimers.push(tid);
+  }
+}
+
+/**
+ * Zeigt ein kleines Label über einer gerade aufgedeckten Karte.
+ * @param {{ left: number, top: number, width: number, height: number }} rect
+ * @param {string} text
+ */
+function showRevealTag(rect, text) {
+  const tag = document.createElement("div");
+  tag.className = "anim-reveal-tag";
+  tag.textContent = text;
+  tag.style.left = `${rect.left + rect.width / 2}px`;
+  tag.style.top = `${Math.max(10, rect.top - 26)}px`;
+  dom.animLayer.appendChild(tag);
+  const tid = window.setTimeout(() => tag.remove(), 920);
+  appState.animTimers.push(tid);
+}
+
+/**
+ * Erstellt eine echte 3D-Wendekarte (Rückseite -> Vorderseite) über einem Slot.
+ * @param {{ left: number, top: number, width: number, height: number }} rect
+ * @param {number} revealedValue
+ * @param {boolean} isMini
+ * @returns {{ scene: HTMLDivElement, inner: HTMLDivElement, front: HTMLDivElement, back: HTMLDivElement }}
+ */
+function createFlipOverlay(rect, revealedValue, isMini) {
+  const scene = document.createElement("div");
+  scene.className = "anim-flip-scene";
+  scene.style.left = `${rect.left}px`;
+  scene.style.top = `${rect.top}px`;
+  scene.style.width = `${rect.width}px`;
+  scene.style.height = `${rect.height}px`;
+
+  const inner = document.createElement("div");
+  inner.className = "anim-flip-card";
+
+  const front = document.createElement("div");
+  front.className = isMini
+    ? "card anim-flip-face is-front is-mini"
+    : "card anim-flip-face is-front";
+  populateCardBack(front);
+
+  const back = document.createElement("div");
+  back.className = isMini
+    ? "card anim-flip-face is-back is-mini is-revealed-hold"
+    : "card anim-flip-face is-back is-revealed-hold";
+  populateFaceCard(back, revealedValue, !isMini);
+
+  inner.append(front, back);
+  scene.appendChild(inner);
+  return { scene, inner, front, back };
+}
+
+/**
+ * Animiert die zuletzt eingetroffenen Events mit mehrstufigem Ablauf:
+ * Beim Tausch einer verdeckten Karte wird zuerst die alte Karte sichtbar
+ * umgedreht, kurz gezeigt, dann auf die Ablage bewegt und die neue Karte
+ * anschließend an ihre Position gelegt.
+ * @param {GameEvent[]} events
+ * @param {{ drawRect: any, discardRect: any, drawnRect: any }} beforeRects
+ * @param {Readonly<PlayerObservation>} obs
+ * @param {number | null} beforeDiscardValue
+ */
+function playEventAnimations(events, beforeRects, obs, beforeDiscardValue) {
+  if (events.length === 0 || prefersReducedMotion()) return;
+  if (dom.gameScreen.hidden) return;
+
+  const viewerId = obs.viewerId;
+  const swapEvent = events.find(
+    (e) => e.type === EventType.DISCARD_TAKEN || e.type === EventType.DRAWN_SWAPPED,
+  );
+  const discardRevealEvent = events.find(
+    (e) => e.type === EventType.DRAWN_DISCARDED_AND_REVEALED,
+  );
+  const deckDrawEvent = events.find((e) => e.type === EventType.DECK_DRAWN);
+  const clearEvent = events.find((e) => e.type === EventType.COLUMN_CLEARED);
+
+  if (!swapEvent && !discardRevealEvent && !deckDrawEvent) return;
+
+  clearAnimations();
+  const token = appState.animToken;
+  const discardTargetRect = rectOf(dom.discardCardVisual) ?? beforeRects.discardRect;
+  const drawStartRect = beforeRects.drawRect ?? rectOf(dom.drawPileBtn.querySelector(".pile-card"));
+
+  /** @param {number} delayMs @param {() => void} fn */
+  const after = (delayMs, fn) => {
+    const tid = window.setTimeout(() => {
+      if (appState.animToken !== token) return;
+      fn();
+    }, delayMs);
+    appState.animTimers.push(tid);
+  };
+
+  // 1) Vom Nachziehstapel gezogen
+  if (deckDrawEvent && drawStartRect) {
+    const targetRect =
+      deckDrawEvent.payload.playerId === viewerId
+        ? rectOf(dom.drawnCardVisual)
+        : null;
+    if (targetRect) {
+      const ghost = createGhostCard(drawStartRect, null, false);
+      dom.animLayer.appendChild(ghost);
+      const drawnEl = dom.drawnCardVisual;
+      drawnEl.classList.add("is-anim-hidden");
+      flyGhost(ghost, drawStartRect, targetRect, 290, () => {
+        drawnEl.classList.remove("is-anim-hidden");
+        drawnEl.classList.add("card-anim-flip");
+      });
+    }
+    return;
+  }
+
+  // 2) Tausch: zuerst verdeckte Karte umdrehen & zeigen -> dann neue Karte hinlegen!
+  if (swapEvent) {
+    const p = swapEvent.payload;
+    const playerId = /** @type {number} */ (p.playerId);
+    const pos = /** @type {number} */ (p.position);
+    const wasHidden = Boolean(p.wasHidden);
+    const replacedValue = /** @type {number} */ (p.replacedValue);
+    const incomingValue = /** @type {number} */ (
+      swapEvent.type === EventType.DISCARD_TAKEN ? p.takenValue : p.drawnValue
+    );
+    const isMini = playerId !== viewerId;
+    const targetEl = getSlotElement(playerId, pos);
+    const targetRect = rectOf(targetEl);
+    if (!targetEl || !targetRect) return;
+
+    const incomingStartRect =
+      swapEvent.type === EventType.DISCARD_TAKEN
+        ? beforeRects.discardRect
+        : beforeRects.drawnRect ?? drawStartRect;
+
+    const launchPlaceAndDiscard = () => {
+      // Alte (nun aufgedeckte) Karte fliegt zur Ablage — Ablage aktualisiert erst bei Landung
+      if (discardTargetRect) {
+        const oldGhost = createGhostCard(targetRect, replacedValue, isMini);
+        oldGhost.classList.add("is-revealed-hold");
+        dom.animLayer.appendChild(oldGhost);
+        flyGhost(oldGhost, targetRect, discardTargetRect, 390, () => {
+          if (appState.animToken !== token) return;
+          if (appState.discardRestoreValue !== null) {
+            updateFaceCardElement(dom.discardCardVisual, appState.discardRestoreValue);
+            appState.discardRestoreValue = null;
+          }
+          dom.discardCardVisual.classList.remove("card-anim-place");
+          void dom.discardCardVisual.offsetWidth;
+          dom.discardCardVisual.classList.add("card-anim-place");
+        });
+      }
+
+      // Neue Karte fliegt auf den freigewordenen Slot
+      if (incomingStartRect) {
+        const newGhost = createGhostCard(incomingStartRect, incomingValue, false);
+        dom.animLayer.appendChild(newGhost);
+        flyGhost(newGhost, incomingStartRect, targetRect, 410, () => {
+          targetEl.classList.remove("is-anim-hidden");
+          targetEl.classList.add("card-anim-place");
+          if (clearEvent) {
+            triggerColumnClearAnimation(
+              /** @type {number} */ (clearEvent.payload.playerId),
+              /** @type {number} */ (clearEvent.payload.column),
+              obs.boardCols,
+              obs.boardRows,
+            );
+          }
+        });
+      } else {
+        targetEl.classList.remove("is-anim-hidden");
+        targetEl.classList.add("card-anim-place");
+      }
+    };
+
+    // Ablage erst visuell umschalten, wenn die alte Karte dort landet
+    if (obs.topDiscardCard !== null && beforeDiscardValue !== obs.topDiscardCard) {
+      appState.discardRestoreValue = obs.topDiscardCard;
+      updateFaceCardElement(dom.discardCardVisual, beforeDiscardValue);
+    }
+
+    if (wasHidden) {
+      // Solange die alte Karte umgedreht & gezeigt wird, bleibt der neue Slot verborgen
+      targetEl.classList.add("is-anim-hidden");
+      const { scene, inner } = createFlipOverlay(targetRect, replacedValue, isMini);
+      dom.animLayer.appendChild(scene);
+      showRevealTag(targetRect, `Aufgedeckt: ${replacedValue}`);
+
+      if (typeof inner.animate === "function") {
+        inner.animate(
+          [
+            { transform: "rotateY(0deg) scale(1)" },
+            { transform: "rotateY(180deg) scale(1.16)", offset: 0.45 },
+            { transform: "rotateY(180deg) scale(1.12)" },
+          ],
+          { duration: 640, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
+        );
+      } else {
+        inner.style.transform = "rotateY(180deg) scale(1.12)";
+      }
+
+      appState.animHoldUntil = Date.now() + 1220;
+      after(740, () => {
+        scene.remove();
+        launchPlaceAndDiscard();
+      });
+    } else {
+      targetEl.classList.add("is-anim-hidden");
+      appState.animHoldUntil = Date.now() + 520;
+      launchPlaceAndDiscard();
+    }
+    return;
+  }
+
+  // 3) Gezogene Karte abwerfen & verdeckte Karte aufdecken
+  if (discardRevealEvent) {
+    const p = discardRevealEvent.payload;
+    const playerId = /** @type {number} */ (p.playerId);
+    const pos = /** @type {number} */ (p.position);
+    const discardedValue = /** @type {number} */ (p.discardedDrawnValue);
+    const revealedValue = /** @type {number} */ (p.revealedValue);
+    const isMini = playerId !== viewerId;
+    const targetEl = getSlotElement(playerId, pos);
+    const targetRect = rectOf(targetEl);
+
+    const discardStartRect = beforeRects.drawnRect ?? drawStartRect;
+    if (discardStartRect && discardTargetRect) {
+      if (obs.topDiscardCard !== null && beforeDiscardValue !== obs.topDiscardCard) {
+        appState.discardRestoreValue = obs.topDiscardCard;
+        updateFaceCardElement(dom.discardCardVisual, beforeDiscardValue);
+      }
+      const dropGhost = createGhostCard(discardStartRect, discardedValue, false);
+      dom.animLayer.appendChild(dropGhost);
+      flyGhost(dropGhost, discardStartRect, discardTargetRect, 360, () => {
+        if (appState.animToken !== token) return;
+        if (appState.discardRestoreValue !== null) {
+          updateFaceCardElement(dom.discardCardVisual, appState.discardRestoreValue);
+          appState.discardRestoreValue = null;
+        }
+        dom.discardCardVisual.classList.remove("card-anim-place");
+        void dom.discardCardVisual.offsetWidth;
+        dom.discardCardVisual.classList.add("card-anim-place");
+      });
+    }
+
+    if (targetEl && targetRect) {
+      targetEl.classList.add("is-anim-hidden");
+      const { scene, inner } = createFlipOverlay(targetRect, revealedValue, isMini);
+      dom.animLayer.appendChild(scene);
+      showRevealTag(targetRect, `Aufgedeckt: ${revealedValue}`);
+
+      if (typeof inner.animate === "function") {
+        inner.animate(
+          [
+            { transform: "rotateY(0deg) scale(1)" },
+            { transform: "rotateY(180deg) scale(1.14)", offset: 0.6 },
+            { transform: "rotateY(180deg) scale(1)" },
+          ],
+          { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
+        );
+      }
+
+      appState.animHoldUntil = Date.now() + 660;
+      after(560, () => {
+        scene.remove();
+        targetEl.classList.remove("is-anim-hidden");
+        if (clearEvent) {
+          triggerColumnClearAnimation(
+            /** @type {number} */ (clearEvent.payload.playerId),
+            /** @type {number} */ (clearEvent.payload.column),
+            obs.boardCols,
+            obs.boardRows,
+          );
+        }
+      });
+    }
+  }
+}
+
+/**
+ * Kurzes Gold-Aufleuchten einer abgebauten Spalte.
+ * @param {number} playerId
+ * @param {number} column
+ * @param {number} boardCols
+ * @param {number} boardRows
+ */
+function triggerColumnClearAnimation(playerId, column, boardCols, boardRows) {
+  for (let row = 0; row < boardRows; row += 1) {
+    const pos = row * boardCols + column;
+    const slotEl = getSlotElement(playerId, pos);
+    if (slotEl) {
+      slotEl.classList.remove("card-anim-clear");
+      void slotEl.offsetWidth;
+      slotEl.classList.add("card-anim-clear");
+    }
   }
 }
 
@@ -810,6 +1253,7 @@ function startGame(overrideSeed) {
 
 function showSetupScreen() {
   clearBotTimer();
+  clearAnimations();
   const wasMp = appState.mode !== "local";
   if (appState.mode === "mp_host" && appState.mpHost?.isInGame()) {
     appState.mpHost.returnToLobby();
@@ -871,6 +1315,9 @@ function scheduleNextBotTurnIfNeeded() {
   const bot = appState.bots[active];
   if (!bot) return;
 
+  const remainingAnimMs = Math.max(0, appState.animHoldUntil - Date.now());
+  const delayMs = Math.max(appState.botSpeedMs, remainingAnimMs + 140);
+
   appState.botTimer = window.setTimeout(() => {
     appState.botTimer = null;
     if (!appState.state) return;
@@ -887,7 +1334,7 @@ function scheduleNextBotTurnIfNeeded() {
     const obs = buildObservation(appState.state, current);
     const chosen = currentBot.chooseAction(obs, obs.legalActions);
     dispatchAction(chosen);
-  }, appState.botSpeedMs);
+  }, delayMs);
 }
 
 /**
@@ -1152,12 +1599,16 @@ function renderOpponents(obs) {
     board.className = "board board-mini";
     player.slots.forEach((slot, pos) => {
       const cardEl = createCardVisual(slot, false);
+      cardEl.dataset.playerId = String(player.playerId);
+      cardEl.dataset.slotPos = String(pos);
       if (
         appState.lastMove &&
         appState.lastMove.playerId === player.playerId &&
         appState.lastMove.position === pos
       ) {
-        cardEl.classList.add("card-last-move", "card-anim-pop");
+        const animClass =
+          appState.lastMove.kind === "flip" ? "card-anim-flip" : "card-anim-pop";
+        cardEl.classList.add("card-last-move", animClass);
       }
       board.appendChild(cardEl);
     });
@@ -1245,6 +1696,8 @@ function renderSelfBoard(obs) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "card card-slot";
+    btn.dataset.playerId = String(obs.viewerId);
+    btn.dataset.slotPos = String(pos);
 
     if (slot.status === "cleared") {
       btn.classList.add("card-cleared");
@@ -1268,7 +1721,9 @@ function renderSelfBoard(obs) {
       appState.lastMove.playerId === obs.viewerId &&
       appState.lastMove.position === pos
     ) {
-      btn.classList.add("card-last-move", "card-anim-pop");
+      const animClass =
+        appState.lastMove.kind === "flip" ? "card-anim-flip" : "card-anim-pop";
+      btn.classList.add("card-last-move", animClass);
     }
 
     /** @type {import("./types.js").Action | null} */
@@ -1535,6 +1990,14 @@ function render() {
   const obs = getActiveObservation();
   if (!obs) return;
 
+  // Positionen & vorherige Ablagekarte vor dem Neu-Rendern sichern
+  const beforeDiscardValue = appState.lastRenderedDiscard;
+  const beforeRects = {
+    drawRect: rectOf(dom.drawPileBtn.querySelector(".pile-card")),
+    discardRect: rectOf(dom.discardCardVisual),
+    drawnRect: dom.drawnSlot.hidden ? null : rectOf(dom.drawnCardVisual),
+  };
+
   dom.hudRound.textContent = `Runde ${obs.roundNumber}`;
   dom.hudPhase.textContent = getPhaseLabel(obs);
   dom.hudPhase.className =
@@ -1547,6 +2010,14 @@ function render() {
   renderLogs();
   renderResultModal(obs);
   renderPrivacyGuard(obs);
+
+  appState.lastRenderedDiscard = obs.topDiscardCard;
+
+  const batch = appState.pendingAnimBatch;
+  appState.pendingAnimBatch = [];
+  if (batch.length > 0) {
+    playEventAnimations(batch, beforeRects, obs, beforeDiscardValue);
+  }
 }
 
 // Event-Bindings
