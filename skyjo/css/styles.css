@@ -120,6 +120,17 @@ body {
   color: var(--accent-strong);
 }
 
+.version-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  letter-spacing: 0.04em;
+}
+
 .hud-info {
   display: flex;
   align-items: center;
